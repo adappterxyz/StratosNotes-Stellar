@@ -16,9 +16,21 @@ Nothing for Stellar has been built yet.
 
 ## What a submission needs
 
-Taken from listings of the event on 13 December 2026; the DoraHacks rules page is the authority and should be
-checked before submitting.
+From the event page, as given by the organiser on 13 December 2026. The Official Rules on DoraHacks cover who can
+enter and how winners are verified and paid.
 
-- A project that runs on Stellar testnet or mainnet, with contract IDs or transaction hashes judges can verify.
-- A public repository with a README and run instructions, or a live link.
-- Judging: working product 30, innovation 25, market fit 25, code quality 20.
+- **An open-source repo.** A public GitHub, GitLab or Bitbucket repository with the full source code and a clear
+  README: what it does, who it is for, and how to run it. Anything unfinished or mocked must be said to be so.
+- **Something that runs on Stellar.** Testnet or mainnet, with contract IDs or a few transaction hashes so judges
+  can verify it.
+- **Clear run instructions.** Judges clone and run the project: setup steps, environment variables (no secrets) and
+  the one command that starts the demo, in a "How to run" section of the README or an `AGENTS.md` file. A live link
+  works too.
+- A demo video is optional.
+
+Any project on Stellar qualifies; the page invites entries that connect two of the year's additions to Stellar
+(among them price oracles from Chainlink, Pyth, RedStone and Reflector; tokenized funds and treasuries; new
+stablecoins; Circle CCTP, Axelar and LayerZero; x402 payments for agents).
+
+Judging, from a third-party listing and not confirmed on the event page: working product 30, innovation 25, market
+fit 25, code quality 20.
