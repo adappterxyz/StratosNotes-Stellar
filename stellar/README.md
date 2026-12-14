@@ -105,6 +105,28 @@ KEY_FILE=key.json npx tsx scripts/cctp.ts send 0.5 $NOTES $EXTRA
 npx tsx scripts/cctp.ts deliver <base tx>                   # waits for the attestation, then subscribe_cctp
 ```
 
+## Run on testnet (14 December 2026)
+
+Contract `CCR3XBX6LWDII7XJBSFU2GPGKVDUGXZB6STIJASWBYFSGY7ATL6KK4UW` (deployed in
+`c219a1f025d7a9fc1216678aa80efc4c7dd82ae6506744125bdc0cc8b70321b2`). Note 1 there: 0.1 USDC a unit, 100 XLM of
+collateral, start price and two checks from Reflector, 8 units sold. It paid a coupon at the first check and was
+redeemed at the second; every holder was paid.
+
+| Step | Where | Transaction |
+|---|---|---|
+| A Base wallet pays 0.55 USDC for 5 units (CCTP burn) | Base Sepolia | `0xdc77ba8c32fc090a2005dc842fe7f912b43947a6eb34e0ca94660d4a0a36697c` |
+| The contract checks Circle's attestation, mints and records the units (`subscribe_cctp`) | Stellar | `f476f13ddf0677a7b5a91b4623668ea6f0563bca0777691754ac857eee401f7f` |
+| The 0.05 USDC paid over the price goes back (`refund_remote`) | Stellar | `44e0d450d7d8f1f884231ad7a29e33b6ddd2160189e04ca13da970dab5fb37c7` |
+| The refund arrives | Base Sepolia | `0x3058cb0c653dd9138955cd125114f38801c720d96db4f880422d2318fa6af424` |
+| The Stellar holder (3 units) claims 0.33 USDC (`claim`) | Stellar | `df13a5d155e4832cd83f3b2dffb02a885ca39fef4d19fa5a75275d73bac76429` |
+| The Base holder's 0.55 USDC is burned for Base (`claim_remote`) | Stellar | `b1a1c22e2a61ed84ea03a24a2f3c976ddf7c9ec213164df580d5cc3801cdc3b0` |
+| The payout arrives | Base Sepolia | `0x64f39e542a9e0abb0e5ff88877f8060453e08d5a3bf8204932407bb2aee27eca` |
+
+A first version without CCTP, `CAH5I4RIFIXOIVECMUFLI5L3BZGX63JZPMSPO24YZVN36LOYIBXSRYGW`, ran one note to redemption
+with Stellar holders only (claim `8669abd2fd1d36927082b5b66833082a6fc0e69dfa55eccd3fb57462275ce291`).
+
+Money from Base took about 20 minutes to be attested; money from Stellar to Base took seconds.
+
 ## Limits, said plainly
 
 - Testnet only, unaudited, one note type (an autocallable on one underlying).
