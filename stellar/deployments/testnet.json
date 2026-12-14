@@ -1,0 +1,39 @@
+{
+  "network": "testnet",
+  "notes": "CCR3XBX6LWDII7XJBSFU2GPGKVDUGXZB6STIJASWBYFSGY7ATL6KK4UW",
+  "deployTx": "c219a1f025d7a9fc1216678aa80efc4c7dd82ae6506744125bdc0cc8b70321b2",
+  "cash": {
+    "symbol": "USDC",
+    "decimals": 7,
+    "contract": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+    "issuer": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5"
+  },
+  "collateral": {
+    "symbol": "XLM",
+    "decimals": 7,
+    "contract": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"
+  },
+  "oracle": {
+    "name": "Reflector (external CEX and DEX prices)",
+    "contract": "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63",
+    "decimals": 14,
+    "resolution": 300
+  },
+  "notesV1": {
+    "contract": "CAH5I4RIFIXOIVECMUFLI5L3BZGX63JZPMSPO24YZVN36LOYIBXSRYGW",
+    "deployTx": "1353988221205c6de0e18bdd544d3ee9693ecb9e2748bc2ae8738b94ed2cbea9",
+    "note": "first deployment, without CCTP: note 1 ran on it"
+  },
+  "cctp": {
+    "domain": 27,
+    "forwarder": "CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ",
+    "transmitter": "CBJ6MTCKKZG73PMDZCJMSFRD7DQEMI4FKDH7CGDSV4W6FHCRBCQAVVJY",
+    "messenger": "CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP",
+    "baseSepolia": {
+      "domain": 6,
+      "usdc": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+      "tokenMessenger": "0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA",
+      "messageTransmitter": "0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275"
+    }
+  }
+}
