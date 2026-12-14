@@ -12,7 +12,9 @@ The rules count only work done in the submission period, 14 December 2026 16:00 
 - Everything committed after `pre-stellar-hacks`, other than this file, is the entry. See it with
   `git log pre-stellar-hacks..HEAD` or `git diff pre-stellar-hacks..HEAD`.
 
-Nothing for Stellar has been built yet.
+The entry is in [`stellar/`](../../stellar/README.md) (the contract, its tests and scripts) and
+`landing/public/stellar/` (the app page). It connects Reflector's price feeds with Circle CCTP: a note on Stellar
+that investors on Base can buy and be paid from.
 
 ## What a submission needs
 

@@ -47,10 +47,26 @@ stellar contract invoke \
   --id <alias> \
   --network testnet \
   --source-account <identity> \
-  -- hello --to world
+  -- count
 ```
 
-The sample `hello_world` contract exposes `hello(to: String) -> Vec<String>`. Replace that with your own functions; `stellar contract invoke --id <id> -- -h` prints the generated CLI for the deployed contract.
+The one contract here is `notes` (`contracts/notes`). Its constructor takes `--cctp`, Circle's contracts on the
+network or nothing: see "How to run" in `README.md` for the whole sequence (deploy, issue, subscribe, run the checks,
+claim) and `deployments/testnet.json` for the live ids. `stellar contract invoke --id <id> -- -h` lists its functions.
+
+## Scripts
+
+- `scripts/issue.mjs` issues a short demonstration note; `scripts/runner.mjs --loop [--fund]` carries notes through
+  their checks. Both drive the Stellar CLI and take `NOTES` and `SOURCE` from the environment.
+- `scripts/cctp.ts` (run with `npx tsx` after `npm install` at the repository root) buys from Base Sepolia and
+  relays CCTP messages. It reads a Base key from `KEY_FILE`; never commit or print one.
+
+## Conventions
+
+- Amounts are in the token's smallest unit: USDC and XLM have 7 decimals on Stellar, USDC has 6 in a CCTP message.
+- Reflector prices have 14 decimals and are recorded every 300 seconds; schedule checks on that grid.
+- Errors are numbered in `Error` in `lib.rs`; a check that returns error 9 or 10 is waiting for the oracle.
+- The contract has no owner on purpose. Do not add admin functions or an upgrade path.
 
 ## Further reading
 
