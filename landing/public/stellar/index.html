@@ -1,0 +1,447 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<title>Notes on Stellar · notes.markets</title>
+<meta name="description" content="Structured notes issued and paid on Stellar testnet, open to investors on Base through Circle's CCTP.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap">
+<style>
+/* The landing's language: white ground, Ink type, one Signal accent, mono labels, 1px lines. Light only. */
+:root {
+  --ink: #0E1116; --signal: #12A971; --signal-ink: #0B7A52; --signal-wash: #E8F6F0;
+  --slate: #4A5060; --paper: #F4F5F7; --white: #FFFFFF; --muted: #646B78;
+  --border: #E3E5EA; --border-strong: #CBD0D8;
+  --amber: #9A6200; --amber-wash: #FBF1DC; --down: #C9363B; --down-wash: #FBEAEA; --off-wash: #EEF0F3;
+  --font-display: "Geist", "Helvetica Neue", Arial, system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: var(--paper); color: var(--ink); font-family: var(--font-display); -webkit-font-smoothing: antialiased; line-height: 1.5; }
+a { color: var(--signal-ink); }
+button, input { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; border-radius: 4px; }
+.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.wrap { max-width: 1080px; margin: 0 auto; padding: 32px 24px 72px; }
+header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 40px; }
+.wordmark { white-space: nowrap; font-weight: 700; font-size: 20px; letter-spacing: -0.035em; color: var(--ink); text-decoration: none; }
+.wordmark i { display: inline-block; width: .22em; height: .22em; background: var(--signal); margin: 0 .06em; }
+.wordmark span { font-weight: 400; }
+.asof { font-family: var(--font-mono); font-size: 12px; color: var(--muted); letter-spacing: .04em; text-transform: uppercase; }
+h1 { font-size: clamp(30px, 5vw, 44px); line-height: 1.08; letter-spacing: -0.03em; font-weight: 600; text-wrap: balance; }
+h2 { font-size: 20px; letter-spacing: -0.02em; font-weight: 600; }
+.lede { margin-top: 14px; max-width: 64ch; color: var(--slate); font-size: 17px; }
+.label { font-family: var(--font-mono); font-size: 11px; font-weight: 500; color: var(--muted); letter-spacing: .06em; text-transform: uppercase; }
+.panel { margin-top: 24px; background: var(--white); border: 1px solid var(--border); }
+.panel > .head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 24px; border-bottom: 1px solid var(--border); }
+.panel > .body { padding: 20px 24px; }
+.wallets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; }
+.wallets > div { padding: 16px 24px; }
+.wallets > div + div { border-left: 1px solid var(--border); }
+.wallets p { font-size: 14px; color: var(--slate); margin-top: 4px; overflow-wrap: anywhere; }
+.btn { padding: 9px 14px; background: var(--white); border: 1px solid var(--border-strong); border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer; }
+.btn:hover:not(:disabled) { border-color: var(--ink); }
+.btn.primary { background: var(--ink); border-color: var(--ink); color: var(--white); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+input { padding: 9px 10px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--white); font-size: 14px; min-width: 0; }
+input.units { width: 84px; }
+input.addr { flex: 1 1 280px; }
+.tag { display: inline-block; padding: 3px 9px; border-radius: 999px; font-family: var(--font-mono); font-size: 11px; letter-spacing: .05em; text-transform: uppercase; background: var(--off-wash); color: var(--slate); }
+.tag.open, .tag.live { background: var(--signal-wash); color: var(--signal-ink); }
+.tag.defaulted { background: var(--down-wash); color: var(--down); }
+.tag.due { background: var(--amber-wash); color: var(--amber); }
+.facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px 24px; }
+.facts .v { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.facts small { display: block; font-size: 12px; color: var(--muted); font-weight: 400; }
+.sched { margin-top: 18px; border-top: 1px solid var(--border); }
+.sched div { display: grid; grid-template-columns: 110px 1fr 1fr; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
+.sched .done { color: var(--muted); }
+.acts { margin-top: 18px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.act { border: 1px solid var(--border); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.act p { font-size: 13px; color: var(--slate); }
+.status { font-size: 13px; color: var(--slate); margin-top: 12px; overflow-wrap: anywhere; }
+.status.bad { color: var(--down); }
+.note-foot { font-size: 13px; color: var(--muted); margin-top: 14px; }
+ul.plain { margin: 10px 0 0 18px; font-size: 14px; color: var(--slate); }
+ul.plain li { margin-top: 6px; }
+footer { margin-top: 40px; font-size: 13px; color: var(--muted); }
+@media (max-width: 760px) {
+  .wallets, .acts { grid-template-columns: minmax(0, 1fr); }
+  .wallets > div + div { border-left: 0; border-top: 1px solid var(--border); }
+  .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sched div { grid-template-columns: 90px 1fr; }
+  .sched div span:last-child { grid-column: 2; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <a class="wordmark" href="/">notes<i></i><span>markets</span></a>
+    <span class="asof">Stellar testnet · test money only</span>
+  </header>
+
+  <h1>Structured notes on Stellar, open to investors on Base</h1>
+  <p class="lede">An issuer locks XLM, sells units for USDC, and the note pays coupons and principal by itself as an oracle on Stellar reports the price. Investors on Base buy and get paid in USDC on Base: Circle's CCTP carries it. Everything on this page is read from the contract, live.</p>
+
+  <section class="panel" aria-label="Wallets">
+    <div class="wallets">
+      <div>
+        <span class="label">On Stellar</span>
+        <p id="st-wallet">Not connected. Freighter, set to Testnet.</p>
+        <div class="row" style="margin-top:10px"><button class="btn" id="st-connect">Connect Freighter</button></div>
+      </div>
+      <div>
+        <span class="label">On Base Sepolia</span>
+        <p id="evm-wallet">Not connected. Any browser wallet.</p>
+        <div class="row" style="margin-top:10px"><button class="btn" id="evm-connect">Connect wallet</button></div>
+      </div>
+    </div>
+  </section>
+
+  <div id="notes"><section class="panel"><div class="body">Reading the contract…</div></section></div>
+
+  <section class="panel">
+    <div class="head"><h2>How it works, and what it does not do</h2></div>
+    <div class="body">
+      <ul class="plain">
+        <li><strong>The price.</strong> Each check uses the price Reflector recorded for the check's own time, so running a check late does not change its result. Reflector keeps about a day of history; after that a check takes the latest price, if it is under 15 minutes old.</li>
+        <li><strong>Nobody runs the note.</strong> Fixing the start price, running a check and declaring a default are open to anyone. The contract has no owner and cannot be upgraded or paused.</li>
+        <li><strong>If the issuer does not pay.</strong> A payment not funded within the grace period defaults the note. Holders then share the locked XLM, unit for unit.</li>
+        <li><strong>From Base.</strong> A purchase burns USDC on Base; Circle attests it in about 20 minutes and the contract here mints it and records the units for the Base address. It checks Circle's signatures itself. Payouts are burned here and minted on Base the same way.</li>
+        <li><strong>Collateral stays on Stellar.</strong> A Base investor names a Stellar account when buying; after a default their XLM goes there.</li>
+        <li><strong>Limits.</strong> Testnet only. One note type. The collateral is not revalued or topped up during the note's life, and it is not sold for holders. No audit.</li>
+      </ul>
+    </div>
+  </section>
+
+  <footer>
+    Contract <a id="contract-link" class="mono" target="_blank" rel="noreferrer"></a> ·
+    Prices: <a href="https://reflector.network" target="_blank" rel="noreferrer">Reflector</a> ·
+    Transfers: <a href="https://developers.circle.com/cctp" target="_blank" rel="noreferrer">Circle CCTP</a>
+  </footer>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@stellar/stellar-sdk@17.5.0/dist/stellar-sdk.min.js"></script>
+<script type="module">
+const S = window.StellarSdk; // the SDK's own browser build
+import * as F from 'https://esm.sh/@stellar/freighter-api@6.0.1';
+import { createPublicClient, createWalletClient, custom, http, erc20Abi, parseAbi, toHex, pad } from 'https://esm.sh/viem@2.58.13';
+import { baseSepolia } from 'https://esm.sh/viem@2.58.13/chains';
+
+// ---- Where everything lives (stellar/deployments/testnet.json) -------------------------------------------------
+const NOTES = new URLSearchParams(location.search).get('contract') ?? 'CCR3XBX6LWDII7XJBSFU2GPGKVDUGXZB6STIJASWBYFSGY7ATL6KK4UW';
+const RPC = 'https://soroban-testnet.stellar.org';
+const PASSPHRASE = 'Test SDF Network ; September 2015';
+/** Any funded account: read calls are simulated as if it sent them. */
+const READER = 'GBRBE72PFLWMLNR367W57PDXUBJWNWMKXXITXFKL6VDHKOTSLMXFVLQ7';
+const FORWARDER = 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ';
+const BASE = { domain: 6, usdc: '0x036CbD53842c5426634e7929541eC2318f3dCF7e', messenger: '0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA', transmitter: '0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275' };
+const IRIS = 'https://iris-api-sandbox.circle.com';
+const STATUS = ['open', 'live', 'redeemed', 'defaulted', 'cancelled'];
+const EXPLORER = 'https://stellar.expert/explorer/testnet';
+
+const server = new S.rpc.Server(RPC);
+const contract = new S.Contract(NOTES);
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const short = (a) => `${a.slice(0, 6)}…${a.slice(-4)}`;
+const amount = (v, d = 7, max = 4) => (Number(v) / 10 ** d).toLocaleString('en-US', { maximumFractionDigits: max });
+const when = (t) => new Date(Number(t) * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+const pct = (bps) => `${Number(bps) / 100}%`;
+$('contract-link').textContent = short(NOTES);
+$('contract-link').href = `${EXPLORER}/contract/${NOTES}`;
+
+// ---- Reading and writing the contract --------------------------------------------------------------------------
+const u32 = (n) => S.nativeToScVal(n, { type: 'u32' });
+const u64 = (n) => S.nativeToScVal(n, { type: 'u64' });
+const addr = (a) => new S.Address(a).toScVal();
+const sym = (s) => S.xdr.ScVal.scvSymbol(s);
+const holderStellar = (a) => S.xdr.ScVal.scvVec([sym('Stellar'), addr(a)]);
+const holderRemote = (domain, evm) => S.xdr.ScVal.scvVec([sym('Remote'), u32(domain), S.xdr.ScVal.scvBytes(hexBytes(pad(evm, { size: 32 })))]);
+const hexBytes = (h) => Uint8Array.from(h.replace(/^0x/, '').match(/../g).map((x) => parseInt(x, 16)));
+
+async function txFor(source, fn, args) {
+  const account = await server.getAccount(source);
+  return new S.TransactionBuilder(account, { fee: '1000000', networkPassphrase: PASSPHRASE })
+    .addOperation(contract.call(fn, ...args))
+    .setTimeout(120)
+    .build();
+}
+async function read(fn, ...args) {
+  const sim = await server.simulateTransaction(await txFor(READER, fn, args));
+  if (S.rpc.Api.isSimulationError(sim)) throw new Error(sim.error);
+  return S.scValToNative(sim.result.retval);
+}
+const CONTRACT_ERRORS = { 3: 'The book is closed.', 4: 'More units than are left.', 5: 'Too early.', 7: 'A payment is waiting to be funded.', 9: 'The oracle has no price for that time yet.', 10: 'The oracle has not published that time yet: try again in a few minutes.', 11: 'The grace period has not passed.', 12: 'Nothing to claim.', 16: 'The attestation was not accepted.', 17: 'That transfer was not addressed to this contract.', 18: 'That transfer was already credited.' };
+const explain = (e) => {
+  const text = String(e?.message ?? e);
+  const code = /Error\(Contract, #(\d+)\)/.exec(text)?.[1];
+  return code ? (CONTRACT_ERRORS[code] ?? `The contract refused (error ${code}).`) : text.split('\n')[0].slice(0, 220);
+};
+async function write(fn, args) {
+  if (!st.address) throw new Error('Connect Freighter first.');
+  const prepared = await server.prepareTransaction(await txFor(st.address, fn, args));
+  const signed = await F.signTransaction(prepared.toXDR(), { networkPassphrase: PASSPHRASE, address: st.address });
+  if (signed.error) throw new Error(signed.error.message ?? String(signed.error));
+  const sent = await server.sendTransaction(S.TransactionBuilder.fromXDR(signed.signedTxXdr, PASSPHRASE));
+  if (sent.status === 'ERROR') throw new Error('The network refused the transaction.');
+  for (let i = 0; i < 40; i++) {
+    const r = await server.getTransaction(sent.hash);
+    if (r.status === 'SUCCESS') return sent.hash;
+    if (r.status === 'FAILED') throw new Error('The transaction failed.');
+    await new Promise((x) => setTimeout(x, 1500));
+  }
+  throw new Error('The transaction was not confirmed in time.');
+}
+
+// ---- Wallets ---------------------------------------------------------------------------------------------------
+const st = { address: null };
+const evm = { address: null, wallet: null, pub: createPublicClient({ chain: baseSepolia, transport: http('https://base-sepolia-rpc.publicnode.com') }) };
+$('st-connect').onclick = async () => {
+  try {
+    const r = await F.requestAccess();
+    if (r.error || !r.address) throw new Error(r.error?.message ?? 'Freighter did not answer. Is it installed?');
+    st.address = r.address;
+    $('st-wallet').textContent = `${short(st.address)} connected.`;
+    render();
+  } catch (e) {
+    $('st-wallet').textContent = explain(e);
+  }
+};
+$('evm-connect').onclick = async () => {
+  try {
+    if (!window.ethereum) throw new Error('No browser wallet found.');
+    const wallet = createWalletClient({ chain: baseSepolia, transport: custom(window.ethereum) });
+    const [a] = await wallet.requestAddresses();
+    await wallet.switchChain({ id: baseSepolia.id }).catch(() => wallet.addChain({ chain: baseSepolia }));
+    evm.address = a;
+    evm.wallet = wallet;
+    $('evm-wallet').textContent = `${short(a)} connected.`;
+    render();
+  } catch (e) {
+    $('evm-wallet').textContent = explain(e);
+  }
+};
+
+// ---- Base Sepolia through CCTP ---------------------------------------------------------------------------------
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+function strkeyBytes32(key) {
+  let bits = '';
+  for (const ch of key) bits += B32.indexOf(ch).toString(2).padStart(5, '0');
+  return toHex(Uint8Array.from(bits.match(/.{8}/g).slice(1, 33).map((b) => parseInt(b, 2))));
+}
+const text = (s) => Array.from(new TextEncoder().encode(s), (b) => b.toString(16).padStart(2, '0')).join('');
+/** The forwarder's hook (the recipient contract as text), then ours: the note's number and the collateral account. */
+const hookFor = (id, collateralTo) =>
+  `0x${'00'.repeat(28)}${(56).toString(16).padStart(8, '0')}${text(NOTES)}${id.toString(16).padStart(8, '0')}${text(collateralTo)}`;
+const messengerAbi = parseAbi(['function depositForBurnWithHook(uint256 amount, uint32 destinationDomain, bytes32 mintRecipient, address burnToken, bytes32 destinationCaller, uint256 maxFee, uint32 minFinalityThreshold, bytes hookData)']);
+const transmitterAbi = parseAbi(['function receiveMessage(bytes message, bytes attestation) returns (bool)']);
+async function attestationOf(domain, tx) {
+  const r = await fetch(`${IRIS}/v2/messages/${domain}?transactionHash=${tx}`);
+  if (!r.ok) return null;
+  const m = (await r.json()).messages?.[0];
+  return m?.status === 'complete' && m.attestation !== 'PENDING' ? m : null;
+}
+/** Burns in progress, kept in this browser so a reload does not lose them. */
+const pending = JSON.parse(localStorage.getItem('sn-stellar-pending') ?? '[]');
+const savePending = () => localStorage.setItem('sn-stellar-pending', JSON.stringify(pending));
+
+// ---- The page --------------------------------------------------------------------------------------------------
+let notes = [];
+const say = (id, msg, bad) => {
+  const el = document.querySelector(`[data-status="${id}"]`);
+  if (el) { el.textContent = msg; el.className = `status${bad ? ' bad' : ''}`; }
+};
+async function load() {
+  const count = await read('count');
+  const out = [];
+  for (let id = 1; id <= count; id++) {
+    const n = await read('note', u32(id));
+    const mine = {};
+    if (st.address) {
+      mine.st = await read('position', u32(id), holderStellar(st.address));
+      mine.stOwed = await read('claimable', u32(id), holderStellar(st.address));
+    }
+    if (evm.address) {
+      mine.evm = await read('position', u32(id), holderRemote(BASE.domain, evm.address));
+      mine.evmOwed = await read('claimable', u32(id), holderRemote(BASE.domain, evm.address));
+    }
+    out.push({ id, n, mine });
+  }
+  notes = out.reverse();
+}
+function noteHtml({ id, n, mine }) {
+  const t = n.terms;
+  const now = Date.now() / 1000;
+  const status = STATUS[n.status];
+  const level = n.strike > 0n ? Number((n.last_price * 10000n) / n.strike) / 100 : null;
+  const dec = 14;
+  const checks = t.observations.map((at, i) => {
+    const done = n.status > 1 || i < n.next;
+    const current = n.status === 1 && i === n.next;
+    const what = i === t.observations.length - 1
+      ? `Maturity: principal in full at or above ${pct(t.barrier_bps)}, in proportion below`
+      : `Coupon at or above ${pct(t.coupon_barrier_bps)}; redeemed early at or above ${pct(t.autocall_bps)}`;
+    return `<div class="${done ? 'done' : ''}"><span class="mono">Check ${i + 1}</span><span>${when(at)}${current && n.pending ? ' · <strong>payment due</strong>' : done ? ' · done' : ''}</span><span>${what}</span></div>`;
+  }).join('');
+  const open = n.status === 0 && now < Number(t.strike_at);
+  const left = t.cap - n.sold;
+  const due = n.status === 1 && n.pending;
+  const canFix = n.status === 0 && now >= Number(t.strike_at);
+  const canObserve = n.status === 1 && !n.pending && now >= Number(t.observations[n.next]);
+  const canDefault = due && now > Number(n.due_by);
+  const stUnits = mine.st?.units ?? 0n, evmUnits = mine.evm?.units ?? 0n;
+  const [stCash, stColl] = mine.stOwed ?? [0n, 0n];
+  const [evmCash, evmColl] = mine.evmOwed ?? [0n, 0n];
+  const myBurns = pending.filter((p) => p.note === id);
+  return `<section class="panel" data-note="${id}">
+    <div class="head">
+      <h2>Note ${id} · ${esc(t.underlying)} autocallable</h2>
+      <span class="row"><span class="tag ${status}">${status}</span>${due ? `<span class="tag due">${amount(n.due_per_unit)} USDC a unit due by ${when(n.due_by)}</span>` : ''}</span>
+    </div>
+    <div class="body">
+      <div class="facts">
+        <div><span class="label">Unit</span><div class="v">${amount(t.unit_price)} USDC<small>${n.sold} of ${t.cap} sold</small></div></div>
+        <div><span class="label">Coupon per check</span><div class="v">${amount(t.coupon)} USDC<small>${(Number(t.coupon) / Number(t.unit_price) * 100).toFixed(2)}% of a unit</small></div></div>
+        <div><span class="label">${esc(t.underlying)} start price</span><div class="v">${n.strike > 0n ? `$${amount(n.strike, dec, 2)}` : 'Fixed at the start'}<small>${n.strike > 0n ? `now at ${level}% of it ($${amount(n.last_price, dec, 2)})` : when(t.strike_at)}</small></div></div>
+        <div><span class="label">Collateral locked</span><div class="v">${amount(t.collateral_amount)} XLM<small>paid to holders if the issuer defaults</small></div></div>
+        <div><span class="label">Paid so far</span><div class="v">${amount(n.paid_per_unit)} USDC<small>per unit</small></div></div>
+        <div><span class="label">Time to fund a payment</span><div class="v">${Number(t.grace) / 60} minutes<small>then anyone can declare a default</small></div></div>
+        <div><span class="label">Issuer</span><div class="v mono"><a href="${EXPLORER}/account/${t.issuer}" target="_blank" rel="noreferrer">${short(t.issuer)}</a></div></div>
+        <div><span class="label">Book</span><div class="v">${open ? `Open until ${when(t.strike_at)}` : 'Closed'}<small>${open ? `${left} units left` : ''}</small></div></div>
+      </div>
+      <div class="sched">${checks}</div>
+      ${canFix || canObserve || canDefault ? `<div class="row" style="margin-top:16px">
+        ${canFix ? `<button class="btn" data-run="fix_strike:${id}">Fix the start price</button>` : ''}
+        ${canObserve ? `<button class="btn" data-run="observe:${id}">Run check ${n.next + 1}</button>` : ''}
+        ${canDefault ? `<button class="btn" data-run="default:${id}">Declare the default</button>` : ''}
+        <span class="note-foot" style="margin:0">Anyone can do this. It needs Freighter for the network fee.</span></div>` : ''}
+      <div class="acts">
+        <div class="act">
+          <span class="label">With USDC on Stellar</span>
+          ${open ? `<div class="row"><input class="units" inputmode="numeric" value="1" aria-label="Units" data-units="st:${id}"><button class="btn primary" data-buy="st:${id}" ${st.address ? '' : 'disabled'}>Buy units</button></div>
+          <p>${st.address ? 'Paid from the connected Stellar account.' : 'Connect Freighter to buy.'}</p>` : ''}
+          ${st.address ? `<p>You hold <strong>${stUnits}</strong> units. Claimable: <strong>${amount(stCash)} USDC</strong>${stColl > 0n ? ` and <strong>${amount(stColl)} XLM</strong>` : ''}.</p>
+          <div class="row"><button class="btn" data-claim="st:${id}" ${stCash > 0n || stColl > 0n ? '' : 'disabled'}>Claim</button></div>` : open ? '' : '<p>Connect Freighter to see your units.</p>'}
+        </div>
+        <div class="act">
+          <span class="label">With USDC on Base Sepolia</span>
+          ${open ? `<div class="row"><input class="units" inputmode="numeric" value="1" aria-label="Units" data-units="evm:${id}"><button class="btn primary" data-buy="evm:${id}" ${evm.address && st.address ? '' : 'disabled'}>Buy from Base</button></div>
+          <p>${evm.address && st.address ? `Burns USDC on Base for this note. Circle attests it in about 20 minutes; it must arrive before the book closes or it is refundable. Collateral, if the note defaults, goes to ${short(st.address)} on Stellar.` : 'Connect both wallets: the Base wallet pays, and the Stellar account is where collateral would go.'}</p>` : ''}
+          ${myBurns.map((p) => `<p>Burn <a class="mono" href="https://sepolia.basescan.org/tx/${p.tx}" target="_blank" rel="noreferrer">${short(p.tx)}</a>: ${p.ready ? 'attested.' : "waiting for Circle's attestation."} <button class="btn" data-deliver="${p.tx}" ${p.ready && st.address ? '' : 'disabled'}>Deliver to Stellar</button></p>`).join('')}
+          ${evm.address ? `<p>${short(evm.address)} holds <strong>${evmUnits}</strong> units. Claimable: <strong>${amount(evmCash)} USDC</strong> on Base${evmColl > 0n ? ` and <strong>${amount(evmColl)} XLM</strong> on Stellar` : ''}.</p>
+          <div class="row"><button class="btn" data-claim="evm:${id}" ${(evmCash >= 10n || evmColl > 0n) && st.address ? '' : 'disabled'}>Claim to Base</button></div>` : open ? '' : '<p>Connect a Base wallet to see its units.</p>'}
+        </div>
+      </div>
+      <div class="status" data-status="${id}" role="status"></div>
+    </div>
+  </section>`;
+}
+async function render() {
+  try {
+    await load();
+    $('notes').innerHTML = notes.length ? notes.map(noteHtml).join('') : '<section class="panel"><div class="body">No notes have been issued on this contract yet.</div></section>';
+  } catch (e) {
+    $('notes').innerHTML = `<section class="panel"><div class="body">Could not read the contract: ${esc(explain(e))}</div></section>`;
+  }
+}
+
+document.addEventListener('click', async (ev) => {
+  const b = ev.target.closest('button');
+  if (!b) return;
+  const d = b.dataset;
+  const act = async (id, busy, f) => {
+    b.disabled = true;
+    say(id, busy);
+    try {
+      const done = await f();
+      await render();
+      say(id, done);
+    } catch (e) {
+      b.disabled = false;
+      say(id, explain(e), true);
+    }
+  };
+  if (d.run) {
+    const [fn, id] = d.run.split(':');
+    await act(id, 'Confirm in Freighter…', async () => `Done: ${EXPLORER}/tx/${await write(fn, [u32(Number(id))])}`);
+  } else if (d.buy) {
+    const [where, id] = d.buy.split(':');
+    const units = BigInt(document.querySelector(`[data-units="${d.buy}"]`).value || '0');
+    const n = notes.find((x) => x.id === Number(id)).n;
+    if (units <= 0n) return say(id, 'Enter a whole number of units.', true);
+    if (where === 'st') {
+      await act(id, 'Confirm in Freighter…', async () => {
+        await write('subscribe', [u32(Number(id)), addr(st.address), u64(units)]);
+        return `Bought ${units} units.`;
+      });
+    } else {
+      await act(id, 'Confirm in your Base wallet…', async () => {
+        const usdc = (units * n.terms.unit_price) / 10n; // 7 decimals on Stellar, 6 on Base
+        const allowance = await evm.pub.readContract({ address: BASE.usdc, abi: erc20Abi, functionName: 'allowance', args: [evm.address, BASE.messenger] });
+        if (allowance < usdc) {
+          const h = await evm.wallet.writeContract({ account: evm.address, address: BASE.usdc, abi: erc20Abi, functionName: 'approve', args: [BASE.messenger, usdc] });
+          await evm.pub.waitForTransactionReceipt({ hash: h });
+        }
+        const fwd = strkeyBytes32(FORWARDER);
+        const tx = await evm.wallet.writeContract({ account: evm.address, address: BASE.messenger, abi: messengerAbi, functionName: 'depositForBurnWithHook', args: [usdc, 27, fwd, BASE.usdc, fwd, 0n, 2000, hookFor(Number(id), st.address)] });
+        await evm.pub.waitForTransactionReceipt({ hash: tx });
+        pending.push({ note: Number(id), tx, ready: false });
+        savePending();
+        return 'Burned on Base. Circle attests it in about 20 minutes; the Deliver button then turns on.';
+      });
+    }
+  } else if (d.deliver) {
+    const p = pending.find((x) => x.tx === d.deliver);
+    await act(p.note, 'Confirm in Freighter…', async () => {
+      const m = await attestationOf(BASE.domain, p.tx);
+      const bytes = (h) => S.xdr.ScVal.scvBytes(hexBytes(h));
+      await write('subscribe_cctp', [bytes(m.message), bytes(m.attestation)]);
+      pending.splice(pending.indexOf(p), 1);
+      savePending();
+      return 'Delivered: the units are recorded for the Base address.';
+    });
+  } else if (d.claim) {
+    const [where, id] = d.claim.split(':');
+    if (where === 'st') {
+      await act(id, 'Confirm in Freighter…', async () => {
+        await write('claim', [u32(Number(id)), addr(st.address)]);
+        return 'Claimed.';
+      });
+    } else {
+      await act(id, 'Confirm in Freighter…', async () => {
+        const hash = await write('claim_remote', [u32(Number(id)), u32(BASE.domain), S.xdr.ScVal.scvBytes(hexBytes(pad(evm.address, { size: 32 })))]);
+        say(id, "Burned on Stellar. Waiting for Circle's attestation: keep this page open…");
+        let m = null;
+        for (let i = 0; i < 240 && !m; i++) {
+          await new Promise((x) => setTimeout(x, 5000));
+          m = await attestationOf(27, hash);
+        }
+        if (!m) return `Burned on Stellar (${short(hash)}). Circle has not attested it yet; anyone can mint it on Base later.`;
+        const tx = await evm.wallet.writeContract({ account: evm.address, address: BASE.transmitter, abi: transmitterAbi, functionName: 'receiveMessage', args: [m.message, m.attestation] });
+        await evm.pub.waitForTransactionReceipt({ hash: tx });
+        return 'Paid: the USDC is in the Base wallet.';
+      });
+    }
+  }
+});
+
+// Burns waiting for Circle: check every 20 seconds.
+setInterval(async () => {
+  let changed = false;
+  for (const p of pending) {
+    if (!p.ready && (await attestationOf(BASE.domain, p.tx).catch(() => null))) { p.ready = true; changed = true; }
+  }
+  if (changed) { savePending(); render(); }
+}, 20_000);
+setInterval(render, 60_000);
+render();
+</script>
+</body>
+</html>
