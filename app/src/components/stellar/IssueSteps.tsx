@@ -1,7 +1,7 @@
 /**
  * The five steps of issuing a note on Stellar, in the main issue flow's markup and words (components/issue/*): the
  * same fields, sliders, presets and timeline, set to what the Stellar contract takes. Basics: the underlying and the
- * name, with settlement in cash only; Terms: the coupon and the three lines; Schedule: the unit, the units on offer,
+ * name, and settlement: cash, or the asset itself where a token on Stellar delivers it; Terms: the coupon and the three lines; Schedule: the unit, the units on offer,
  * when the book closes and how often the price is checked; Collateral: the XLM locked, how it is counted, and the
  * margin call, payment and unwind times.
  */
@@ -12,8 +12,8 @@ import { Num } from '../issue/Num';
 import { TermErrors } from '../issue/TermErrors';
 import { PRODUCTS } from '../issue/wizard-data';
 import { fmtMoney, fmtPrice } from '../../lib/format';
-import { STELLAR_NAME, UNDERLYINGS } from '../../stellar/config';
-import { couponOf, coverPct, datesOf, sizeOf, underlyingName, xlmNeeded, type Draft } from '../../stellar/terms';
+import { deliveryLabel, deliveryOf, STELLAR_NAME, UNDERLYINGS } from '../../stellar/config';
+import { couponOf, coverPct, datesOf, deliveryPerUnit, sizeOf, underlyingName, xlmNeeded, type Draft } from '../../stellar/terms';
 
 type Set = (patch: Partial<Draft>) => void;
 const PHOENIX = PRODUCTS.find((x) => x.kind === 'phoenix')!;
@@ -33,9 +33,14 @@ export function StellarChip() {
 export function BasicsStep({ d, set }: { d: Draft; set: Set }) {
   const pick = (s: string) => {
     const old = `${d.underlying} `;
-    set({ underlying: s, ...(d.name.startsWith(old) ? { name: `${s} ${d.name.slice(old.length)}` } : {}) });
+    set({
+      underlying: s,
+      ...(d.name.startsWith(old) ? { name: `${s} ${d.name.slice(old.length)}` } : {}),
+      ...(deliveryOf(s) ? {} : { settlement: 'cash' as const }),
+    });
   };
   const fx = UNDERLYINGS.find((u) => u.symbol === d.underlying)?.oracle === 'fx';
+  const tok = deliveryOf(d.underlying);
   return (
     <>
       <h2>
@@ -78,26 +83,39 @@ export function BasicsStep({ d, set }: { d: Draft; set: Set }) {
           time, so a check run late gives the same result.
         </span>
       </div>
-      <div className="field">
+      <div className="field" data-settlement={d.settlement}>
         <span className="lbl">Below the money-back line at the end, holders get</span>
         <div className="seg" role="radiogroup" aria-label="Settlement">
-          <button role="radio" aria-checked className="active">
+          <button
+            type="button"
+            role="radio"
+            aria-checked={d.settlement === 'cash'}
+            className={d.settlement === 'cash' ? 'active' : ''}
+            onClick={() => set({ settlement: 'cash' })}
+          >
             <Asset sym="USDC" size={16} />
             Cash
           </button>
           <button
+            type="button"
             role="radio"
-            aria-checked={false}
-            disabled
-            title={`${d.underlying} has no token on Stellar to deliver: the note settles in cash.`}
-            data-physical-disabled
+            aria-checked={d.settlement === 'physical'}
+            className={d.settlement === 'physical' ? 'active' : ''}
+            disabled={!tok && d.settlement !== 'physical'}
+            title={tok ? undefined : `${d.underlying} has no token on Stellar to deliver: the note settles in cash.`}
+            data-physical-disabled={tok ? undefined : true}
+            onClick={() => set({ settlement: 'physical' })}
           >
             <AssetIcon sym={d.underlying} size={16} />
             The asset itself
           </button>
         </div>
-        <span className="hint">
-          Cash only. {d.underlying} has no token on Stellar to deliver: the note settles in cash, final ÷ strike in USDC.
+        <span className="hint" data-settlement-hint>
+          {!tok
+            ? `Cash only. ${d.underlying} has no token on Stellar to deliver: the note settles in cash, final ÷ strike in USDC.`
+            : d.settlement === 'physical'
+              ? `The asset itself: ${deliveryLabel(tok)} on ${STELLAR_NAME}, what the principal bought at the start price (unit price ÷ start price a unit). Holders on Stellar get it in their own account; holders who bought from Base or Solana get it at the Stellar account they named when buying.${tok.kind === 'native' ? '' : ` Each account needs a trustline for ${tok.code} to receive it.`} Coupons, and the principal at or above the line, stay in USDC.`
+              : `The cut principal in USDC: final ÷ start of each unit's price. Or the asset itself: ${deliveryLabel(tok)} on ${STELLAR_NAME}.`}
         </span>
       </div>
       <div className="field">
@@ -309,6 +327,7 @@ export function CollateralStep({
   set,
   xlm,
   xlmUsd,
+  undUsd,
   errors,
 }: {
   d: Draft;
@@ -316,9 +335,13 @@ export function CollateralStep({
   /** The XLM that will be locked: the issuer's amount, or what covers the book. */
   xlm: number | null;
   xlmUsd: number | null;
+  /** The underlying's price now, for the delivery reserve of a physical note. */
+  undUsd: number | null;
   errors: string[];
 }) {
   const need = xlmNeeded(d, xlmUsd);
+  const tok = d.settlement === 'physical' ? deliveryOf(d.underlying) : null;
+  const perUnit = deliveryPerUnit(d, undUsd);
   const cover = xlm !== null ? coverPct(d, xlm, xlmUsd) : null;
   return (
     <>
@@ -428,6 +451,24 @@ export function CollateralStep({
           the time to pay, or it defaults. A start price that never comes cancels the note and refunds every holder.
         </span>
       </div>
+      {tok && (
+        <div className="field" data-delivery-reserve>
+          <span className="lbl">Delivery reserve</span>
+          <strong>
+            {perUnit === null
+              ? `Reading ${d.underlying}'s price…`
+              : `About ${fmtMoney(perUnit * d.units, 6)} ${tok.code} if all ${d.units.toLocaleString()} units sell`}
+          </strong>
+          <span className="hint">
+            {deliveryLabel(tok)}, deposited into the note before it ends: what delivery takes below the money-back line,
+            unit price ÷ start price a unit ({perUnit === null ? '…' : `${fmtMoney(perUnit, 6)} ${tok.code}`} at today's{' '}
+            {d.underlying} price; the start price fixes it). The final payment counts as made only with the USDC due and
+            the tokens due; what is left of the reserve comes back to you when the note ends, and goes to the holders if
+            it defaults. Holders on Stellar get the tokens in their own account, holders from Base or Solana at the
+            Stellar account they named.
+          </span>
+        </div>
+      )}
       <details className="adv">
         <summary>More options: the haircut</summary>
         <div className="adv-body form-grid">

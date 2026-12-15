@@ -39,7 +39,8 @@ fit 25, code quality 20.
 
 ## Demo video (under 3 minutes)
 
-Recorded against the live testnet contract `CAIIR3KICS2DPESJYX3Y465X6BUBPYBNSCKAISXI2Z3OUZR6ZHDY3XGV` (v4) with the
+Recorded against the live testnet contract `CDQG2L4XOFILIFCJG6PJE6B23PR2XADLN6TSTBFOFGOFIFTRQZN246U3` (v5: v4 plus
+physical settlement; v4 `CAIIR3KICS2DPESJYX3Y465X6BUBPYBNSCKAISXI2Z3OUZR6ZHDY3XGV` is the "Earlier (v4)" switch) with the
 app's Stellar pages (`/app/stellar`, from the app's dev server or its hosted address), Freighter on Testnet, Phantom (or Solflare)
 on Devnet with Circle faucet USDC, and a Base Sepolia wallet. Notes 3 and 5 below are on the earlier contract (v3,
 the "Earlier (v3)" switch on `/app/stellar`), which keeps running.
@@ -47,9 +48,9 @@ the "Earlier (v3)" switch on `/app/stellar`), which keeps running.
 | Time | On screen | Said |
 |---|---|---|
 | 0:00 | `/app/stellar`: the notes as cards, then v4 note 2's page with its Stellar / Base / Solana buy switch | "A structured note that lives on Stellar: one Soroban contract issues it, sells it for USDC, prices it with Reflector and pays it. Investors on Base and on Solana buy it and are paid on their own chain through Circle's CCTP." |
-| 0:12 | Issue → "Where will it run?" → Stellar. Step 1, Basics: Income while it holds, BTC from Reflector, settlement Cash (the asset itself greyed out: BTC has no token on Stellar) | "Issuing on Stellar is the same five steps as every network in the app. The underlying is any Reflector feed; it settles in USDC." |
+| 0:12 | Issue → "Where will it run?" → Stellar. Step 1, Basics: Income while it holds, BTC from Reflector; below the money-back line, pick **The asset itself** (its hint: BTC on Stellar, to each holder's own account or the Stellar account a Base or Solana buyer named) | "Issuing on Stellar is the same five steps as every network in the app. The underlying is any Reflector feed. Below the money-back line it can pay cash, or the asset itself: the underlying's token on Stellar, to every holder, whether they bought on Stellar or from another chain." |
 | 0:22 | Step 2, Terms (coupon, coupon line, early repayment, money-back line); step 3, Schedule (unit, units, book close, checks on Reflector's 5-minute grid) | "The terms and the schedule, with the preview investors will see beside them." |
-| 0:32 | Step 4, Collateral: XLM's live Reflector price, the XLM filled in for 150% cover, the 120% margin call line | "The XLM it locks is valued with Reflector's XLM price after a haircut: the page fills in how much covers the whole book at 150%." |
+| 0:32 | Step 4, Collateral: XLM's live Reflector price, the XLM filled in for 150% cover, the 120% margin call line, and the delivery reserve the note will need | "The XLM it locks is valued with Reflector's XLM price after a haircut: the page fills in how much covers the whole book at 150%. For physical settlement the issuer also keeps a reserve of the token: the final payment only counts with it." |
 | 0:42 | Step 5, Review & issue: the term sheet and what the issuer commits to; Freighter signs; Open the note | "The contract refuses a note whose collateral does not cover the book. Here it is: open, with its cover against the principal and the line where a margin call starts." |
 | 0:55 | The note page: buy 2 units with Stellar USDC; Your position shows them | "Anyone buys units for USDC on Stellar." |
 | 1:00 | v4 note 2's page: switch Buy to Solana, connect Phantom; the buy panel names the wallet's USDC account; Buy from Solana, Phantom signs; Deliver to Stellar lights up within a minute; click it | "From Solana: the burn names the note and also the investor's own USDC account, because CCTP pays out on Solana to a token account, not to a wallet. The contract checks Circle's attesters' signatures itself, has the forwarder mint the USDC and records the units for that Solana wallet." |
@@ -58,16 +59,19 @@ the "Earlier (v3)" switch on `/app/stellar`), which keeps running.
 | 1:50 | Note 2 (EUR, Reflector FX) | "The underlying can come from any Reflector feed: this one is on the euro." |
 | 2:00 | Note 5: cancelled, the refund claimed | "If the oracle never prices the start, the note cancels itself and everyone takes their money back. A check that goes without a price for a day unwinds the note: the issuer owes the principal, or it defaults." |
 | 2:20 | v4 note 1: Claim to Solana (or its `claim_remote` and `receive_message` in the README) and the USDC landing in the Solana account | "Payouts are burned on Stellar and minted on the holder's chain in seconds: to the Base address, or to the USDC account the Solana investor named." |
+| 2:30 | A v5 physical note that ended below its line: the delivery in the README (the Stellar holder's claim, and the Base buyer's tokens at the Stellar account it named) | "Below the line, physical notes deliver the token itself: the Stellar holder claims it into their own account; the Base buyer's tokens land at the Stellar account its purchase named." |
 | 2:40 | The README's transaction table | "No owner, no upgrade, no pause: fixing, checking, margin calls and defaults are open to anyone. Testnet, unaudited; every step is on the explorer." |
 
 ## DoraHacks submission sheet
 
 - **Project name:** notes.markets on Stellar
 - **One line:** Structured notes issued, priced and paid by a Soroban contract, collateralised in XLM valued by
-  Reflector, and open to investors on Base and Solana through Circle CCTP.
+  Reflector, settled in cash or in the underlying's own token on Stellar, and open to investors on Base and Solana
+  through Circle CCTP.
 - **Track / theme:** connects Reflector price feeds and Circle CCTP.
 - **Repository:** the GitHub repository (public at submission); entry = `git diff pre-stellar-hacks..HEAD`.
-- **Contract (testnet):** `CAIIR3KICS2DPESJYX3Y465X6BUBPYBNSCKAISXI2Z3OUZR6ZHDY3XGV` (v4, Base and Solana); v3
+- **Contract (testnet):** `CDQG2L4XOFILIFCJG6PJE6B23PR2XADLN6TSTBFOFGOFIFTRQZN246U3` (v5: cash or physical
+  settlement, investors on Stellar, Base and Solana); v4 `CAIIR3KICS2DPESJYX3Y465X6BUBPYBNSCKAISXI2Z3OUZR6ZHDY3XGV` and v3
   `CDXLJA56MDM7I2U366BJC3KI5QTGUUPXQCY5CIKWZKGKNVNSXSYFKFN3` still runs; every transaction hash in `stellar/README.md`.
 - **How to run:** `stellar/README.md`, section "How to run" (`cargo test` in `stellar/`; the pages with
   `VITE_API_PROXY=https://notes.markets npx vite` in `app/`, then `/stellar`).

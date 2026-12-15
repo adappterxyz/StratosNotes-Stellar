@@ -13,7 +13,7 @@ import { WizardHeader } from '../components/issue/WizardHeader';
 import { PRODUCTS, STEPS } from '../components/issue/wizard-data';
 import { BasicsStep, CollateralStep, ScheduleStep, StellarChip, TermsStep } from '../components/stellar/IssueSteps';
 import { ReviewStep } from '../components/stellar/ReviewStep';
-import { useXlmPrice } from '../stellar/hooks';
+import { useUnderlyingPrice, useXlmPrice } from '../stellar/hooks';
 import { datesOf, DEFAULT_DRAFT, draftErrors, paramsOf, sizeOf, xlmNeeded, type Draft } from '../stellar/terms';
 
 const KEY = 'sn-stellar-draft';
@@ -43,6 +43,7 @@ export default function StellarIssue() {
   useEffect(() => window.scrollTo({ top: 0 }), [step]);
 
   const xlmUsd = useXlmPrice();
+  const undUsd = useUnderlyingPrice(d.underlying);
   const xlm = d.xlm ?? xlmNeeded(d, xlmUsd);
   const errors = draftErrors(d, xlm, xlmUsd);
   const p = useMemo(() => paramsOf(d), [d]);
@@ -71,8 +72,8 @@ export default function StellarIssue() {
           {step === 0 && <BasicsStep d={d} set={set} />}
           {step === 1 && <TermsStep d={d} set={set} errors={errors.terms} apr={listingOf(p, schedule).yield.apr} />}
           {step === 2 && <ScheduleStep d={d} set={set} fmtT={fmtT} />}
-          {step === 3 && <CollateralStep d={d} set={set} xlm={xlm} xlmUsd={xlmUsd} errors={errors.collateral} />}
-          {step === 4 && <ReviewStep d={d} p={p} schedule={schedule} xlm={xlm} errors={errors.all} fmtT={fmtT} />}
+          {step === 3 && <CollateralStep d={d} set={set} xlm={xlm} xlmUsd={xlmUsd} undUsd={undUsd} errors={errors.collateral} />}
+          {step === 4 && <ReviewStep d={d} p={p} schedule={schedule} xlm={xlm} undUsd={undUsd} errors={errors.all} fmtT={fmtT} />}
 
           <div className="iw-nav">
             {step > 0 ? (

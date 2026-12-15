@@ -1,6 +1,6 @@
 /** Live reads for the Stellar pages: the notes of a contract, one note with a holder's position, XLM's price. */
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
-import { ORACLE } from './config';
+import { ORACLE, oracleOf } from './config';
 import { lastPrice, readMine, readNote, readNotes, type Holder, type NoteRow } from './contract';
 import { pendingStore } from './cctp';
 
@@ -41,6 +41,10 @@ export interface Mine {
   units: bigint;
   cash: bigint;
   collateral: bigint;
+  /** Delivered tokens claimable (v5, physical settlement). */
+  delivered: bigint;
+  /** A remote holder's Stellar account for collateral and delivered tokens. */
+  collateralTo: string | null;
 }
 /** A holder's units and claims on a note (undefined while there is no holder). */
 export function useMine(contract: string, id: number, h: Holder | null, bump: number) {
@@ -52,6 +56,12 @@ export function useMine(contract: string, id: number, h: Holder | null, bump: nu
 /** XLM in USD, from Reflector, every minute. */
 export function useXlmPrice(): number | null {
   const r = usePoll(() => lastPrice(ORACLE, 'XLM'), 60_000, []);
+  return r.data ?? null;
+}
+
+/** An underlying's latest price on Reflector (USD), read every minute. */
+export function useUnderlyingPrice(symbol: string): number | null {
+  const r = usePoll(() => lastPrice(oracleOf(symbol), symbol), 60_000, [symbol]);
   return r.data ?? null;
 }
 

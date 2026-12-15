@@ -21,7 +21,8 @@ XLM.
    raised. A note that sold nothing is cancelled and the XLM returned.
 4. **Checks.** At each scheduled time anyone runs the check. At or above the coupon level the note owes a coupon; at
    or above the early-redemption level it also owes the principal and ends. The last check is maturity: principal in
-   full at or above the protection barrier, in proportion to the fall below it.
+   full at or above the protection barrier, in proportion to the fall below it, or, for a physically settled note,
+   the underlying's own token on Stellar instead (below).
 5. **Payment.** The issuer funds what a check owes within the grace period, and holders claim it.
 6. **Default.** If a payment is not funded in time, anyone declares the default. Holders then share the locked XLM
    and any proceeds the issuer left, unit for unit.
@@ -44,6 +45,42 @@ every holder claims back what they paid and the issuer gets the XLM.
 
 Nobody has special rights. The contract has no owner and cannot be upgraded or paused; fixing, checking and
 declaring a default are open to anyone, so a note does not depend on its issuer staying around.
+
+### Physical settlement: the asset itself (v5)
+
+Below the money-back line at maturity a note pays either the cut principal in USDC (**cash**, as above) or **the
+underlying's own token on Stellar** (**physical**, `terms.delivery` set to that token's contract), as the
+notes.markets engine does on its other chains (`settlement: 'physical'`):
+
+- **How much.** Per unit, what the principal bought at the start price: `unit_price / strike` of the token
+  (in the token's units: `unit_price x 10^oracle_decimals x 10^token_decimals / 10^cash_decimals / strike`, rounded
+  down). At the final price it is worth `unit_price x final / strike`, what the cash note would pay. Coupons, and the
+  principal at or above the line, stay in USDC.
+- **Who receives it, and where.** Every holder, however they bought:
+  - a holder on **Stellar** (bought with USDC there) gets it in their own account when they `claim`, with their
+    coupons; this is the main path;
+  - a holder who bought from **Base or Solana** gets it on Stellar, at the account their purchase named (the hook of
+    every CCTP purchase must name a Stellar account, the one that also receives collateral after a default), when
+    anyone runs `claim_remote`. The token stays on Stellar: CCTP carries only USDC. Since every purchase names that
+    account, there is no case where a remote holder's delivery has nowhere to go.
+- **The reserve.** The issuer, or anyone, deposits the token into the note (`deposit_reserve`) before the end.
+  `delivery_need` says what delivery would take once the start price is fixed. The final payment counts as made
+  only with the USDC due *and* the tokens due: from the reserve first, the rest from whoever calls `fund`. Not
+  funded within the grace period, the note defaults as for missed cash, and the holders share the XLM, the
+  proceeds left *and* the reserve, unit for unit. When the note ends otherwise, what is left of the reserve goes back
+  to the issuer in the same transaction; it cannot be taken back during the note's life.
+- **Which token.** At issue the contract checks that the delivery token is the underlying's: its asset code is the
+  underlying's symbol (`symbol()` of a classic asset's contract), XLM's own contract (`native`) for XLM, or Circle's
+  stablecoin for its currency (`EURC` for EUR). The page offers only the tokens below.
+- **Trustlines.** A Stellar account holds a classic asset only with a trustline. A holder of a note that delivers
+  anything but XLM adds one (the note page has the button) before claiming; a claim that carries tokens fails without
+  it, coupons included, until it is added. A remote holder's named account needs it too.
+
+| Underlying | Delivered as, on Stellar testnet | Contract | Source |
+|---|---|---|---|
+| XLM | native XLM | `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC` | `stellar contract id asset --asset native`; `symbol()` answers `native`, 7 decimals |
+| EUR | Circle's EURC, `EURC:GB3Q6QDZYTHWT7E5PVS3W7FUT5GVAFC5KSZFFLPU25GO7VTC3NM2ZTVO` | `CCUUDM434BMZMYWYDITHFXHDMIVTGGD6T2I5UKNX5BSLXLW7HVR4MCGZ` | [Circle's EURC addresses](https://developers.circle.com/stablecoins/eurc-contract-addresses) (Stellar testnet); `symbol()` answers `EURC`, 7 decimals, checked 15 December 2026 |
+| BTC, ETH, SOL, XRP, GBP, CHF, XAU | **notes.markets test stand-ins**: classic assets with the same code, issued by `GANFHNZ6AGYR7YPLQGMENV3DRG5IQGUH6QON3AHPM6R2LU6FHSBE4FOA` (CLI identity `sn-standin`), 7 decimals, worth nothing | `deployments/testnet.json` `delivery.tokens` | deployed 15 December 2026 with `stellar contract asset deploy`, like the Base and BNB Chain stand-ins of the main repository |
 
 ## How the two pieces are used
 
@@ -288,6 +325,10 @@ Money from Base took about 20 minutes to be attested; money from Stellar to Base
 ## Limits, said plainly
 
 - Testnet only, unaudited, one note type (an autocallable on one underlying).
+- **Physical settlement delivers stand-ins** for every underlying but XLM and EUR: notes.markets' own test tokens
+  with the real code, worth nothing. The contract checks the delivery token's asset code, not its issuer: anyone can
+  issue an asset called `BTC`, so which issuer's token a note delivers is part of its terms (the page shows it). A
+  holder needs a trustline for it to claim.
 - **The collateral is never sold.** It is valued and margin-called, but after a default holders receive the XLM
   itself, not cash. A margin call needs someone to run it (the runner does, every minute); nothing happens on its
   own on-chain.

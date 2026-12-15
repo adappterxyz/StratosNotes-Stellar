@@ -4,15 +4,16 @@
  * The contract pays one kind of note: an autocallable with a conditional coupon on one underlying, which the app calls
  * a Phoenix ("Income while it holds"), without memory: a coupon at each check where the price is at or above the
  * coupon line, early repayment at or above the early-repayment line from the first check, and at the end the
- * principal in full at or above the money-back line, in proportion below it, always in USDC (Stellar has no token of
- * the underlying to deliver). `paramsOf` writes it as the app's ProductParams, so the app's own preview card, barrier
+ * principal in full at or above the money-back line, and below it either the cut principal in USDC (cash) or the
+ * underlying's token on Stellar (physical: unit_price / strike of it a unit, from a reserve the issuer deposits; the
+ * tokens of config.ts DELIVERY, v5 on). `paramsOf` writes it as the app's ProductParams, so the app's own preview card, barrier
  * bar, risk reading and "play it through" show a Stellar note exactly as they show any other: the step towards Stellar
  * being one more network of the main issue flow.
  */
 import { EXAMPLE_PRODUCTS, FEEDS, isCatalogueSymbol, type ProductParams, type Underlying } from '@sn/core';
 import type { Schedule } from '../lib/listing';
 import { num, type Note, type Terms } from './contract';
-import { ORACLE, oracleOf, UNDERLYINGS, USDC, XLM } from './config';
+import { deliveryByContract, deliveryOf, ORACLE, oracleOf, UNDERLYINGS, USDC, XLM } from './config';
 
 export interface Draft {
   underlying: string;
@@ -41,6 +42,8 @@ export interface Draft {
   graceMin: number;
   /** Hours a check may wait for its price before anyone can unwind the note. */
   stallHours: number;
+  /** Below the money-back line at maturity: the cut principal in USDC, or the underlying's token on Stellar. */
+  settlement: 'cash' | 'physical';
 }
 
 export const DEFAULT_DRAFT: Draft = {
@@ -61,7 +64,11 @@ export const DEFAULT_DRAFT: Draft = {
   maintenancePct: 120,
   graceMin: 30,
   stallHours: 24,
+  settlement: 'cash',
 };
+
+/** Whether a note on `symbol` can settle physically: a token on Stellar delivers it. */
+export const canDeliver = (symbol: string) => !!deliveryOf(symbol);
 
 /** Reflector records a price every 5 minutes: the book's close and each check sit on that grid. */
 export const GRID = 300;
@@ -129,12 +136,17 @@ function underlyingOf(symbol: string): Underlying {
 }
 
 /** The note in the app's terms (see the head of this file). */
-export function paramsOf(d: Pick<Draft, 'underlying' | 'name' | 'couponPct' | 'couponLinePct' | 'autocallPct' | 'moneyBackPct' | 'checks' | 'initialPct'>): ProductParams {
+export function paramsOf(
+  d: Pick<
+    Draft,
+    'underlying' | 'name' | 'couponPct' | 'couponLinePct' | 'autocallPct' | 'moneyBackPct' | 'checks' | 'initialPct'
+  > & { settlement?: Draft['settlement'] },
+): ProductParams {
   return {
     ...EXAMPLE_PRODUCTS.phoenix,
     name: d.name,
     underlyings: [underlyingOf(d.underlying)],
-    settlement: 'cash',
+    settlement: d.settlement === 'physical' ? 'physical' : 'cash',
     issuePricePct: 100,
     observations: d.checks,
     couponRatePct: d.couponPct,
@@ -170,8 +182,15 @@ export function draftOf(t: Terms): Draft {
     maintenancePct: t.maintenance_bps / 100,
     graceMin: Number(t.grace) / 60,
     stallHours: Number(t.stall_after) / 3600,
+    settlement: t.delivery ? 'physical' : 'cash',
   };
 }
+/** The token a note delivers below the money-back line, or null for a cash note. */
+export const deliveryOfNote = (t: Pick<Terms, 'delivery'>) =>
+  t.delivery ? (deliveryByContract(t.delivery) ?? { contract: t.delivery, code: 'token', asset: '', kind: 'standin' as const }) : null;
+/** Tokens a unit delivery would take for a draft at a start price: unit price / start price (7 decimals). */
+export const deliveryPerUnit = (d: Pick<Draft, 'unitPrice'>, startUsd: number | null) =>
+  startUsd && startUsd > 0 ? d.unitPrice / startUsd : null;
 export const noteParams = (n: Note) => paramsOf(draftOf(n.terms));
 export const noteSchedule = (n: Note): Schedule => ({
   strikeDate: Number(n.terms.strike_at),
@@ -207,6 +226,7 @@ export function contractTerms(d: Draft, issuer: string, xlm: number, now = Math.
       initial_bps: bps(d.initialPct),
       maintenance_bps: bps(d.maintenancePct),
       stall_after: BigInt(Math.round(d.stallHours * 3600)),
+      delivery: d.settlement === 'physical' ? (deliveryOf(d.underlying)?.contract ?? null) : null,
     } satisfies Terms,
   };
 }

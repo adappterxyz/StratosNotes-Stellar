@@ -15,11 +15,14 @@
  *      apart, 5 units of 0.1 USDC, the book open 10 minutes, the XLM filled in for the cover at issue; issues it;
  *   2. opens the new note's page and buys 2 units with USDC on Stellar; checks the position shows them;
  *   3. adds 5 XLM of collateral, then takes 5 back as the issuer;
+ *   3b. with SETTLE=physical (the default): the note was issued with "The asset itself" (BTC, notes.markets' test
+ *      stand-in); the page adds the BTC trustline to the stand-in account, STANDIN (default sn-standin) mints it 0.001
+ *      BTC, and the page adds 0.0005 to the note's delivery reserve;
  *   4. unless SKIP_STRIKE is set, waits for the book to close and fixes the start price with the page's button.
  * Buying from Base or Solana, margin calls and unwinds are not driven here (cctp.ts and solana.ts run the CCTP legs;
  * the contract's tests cover margin calls and unwinds).
  *
- * Environment: APP, PORT, FUNDER, SHOTS (a folder for screenshots), SKIP_STRIKE.
+ * Environment: APP, PORT, FUNDER, SHOTS (a folder for screenshots), SKIP_STRIKE, SETTLE (physical or cash), STANDIN.
  */
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
@@ -29,6 +32,9 @@ const PORT = Number(process.env.PORT ?? 5192);
 const FUNDER = process.env.FUNDER ?? 'sn-investor';
 const SHOTS = process.env.SHOTS;
 const USDC = 'CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA';
+const PHYSICAL = (process.env.SETTLE ?? 'physical') === 'physical';
+const STANDIN = process.env.STANDIN ?? 'sn-standin';
+const BTC_STANDIN = 'CDGTPC6VA7RFJWK2YVXWGSNFHBEITHDJL4Z5HJUAXGVLK2D74ZB2T6CS';
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
@@ -64,6 +70,8 @@ try {
     }
   };
   const shot = async (name) => SHOTS && page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true });
+  const link = async (sel = '[data-stellar-msg] a') =>
+    ((await page.locator(sel).first().getAttribute('href').catch(() => '')) ?? '').split('/').pop();
   const text = async (sel) => ((await page.locator(sel).first().textContent()) ?? '').replace(/\s+/g, ' ').trim();
 
   await page.goto(`${APP}/stellar/issue?step=0`);
@@ -112,6 +120,8 @@ try {
     await page.waitForSelector(`[data-stellar-issue-step="${step}"]`);
   };
   await page.click('[data-underlying="BTC"]');
+  await page.getByRole('radio', { name: PHYSICAL ? 'The asset itself' : 'Cash' }).click();
+  log('   settlement:', await text('[data-settlement-hint]'));
   await shot('step-1-basics');
   await next(1);
   await page.fill('#iw-obs', '2');
@@ -126,6 +136,7 @@ try {
   await until('XLM filled in', async () => /counts for \d+%/.test(await text('[data-xlm-cover]')));
   await page.getByRole('button', { name: /Fast demo/ }).click();
   log('   collateral:', await text('[data-xlm-cover]'));
+  if (PHYSICAL) log('   delivery reserve:', await text('[data-delivery-reserve] strong'));
   await shot('step-4-collateral');
   await next(4);
   await page.click('[data-stellar-connect]');
@@ -135,7 +146,7 @@ try {
     if ((await page.locator('[data-stellar-issue] .notice.err').count()) > 0) throw new Error(await text('[data-stellar-issue] .notice.err'));
     return page.locator('[data-issued]').getAttribute('data-issued');
   }, 180_000);
-  log(`1. issued note ${issued}:`, await text('[data-issued]'));
+  log(`1. issued note ${issued}:`, await text('[data-issued]'), 'tx', await link('[data-issued] a[href*="/tx/"]'));
   await shot('step-5-issued');
 
   // 2. The note's page; buy 2 units with USDC on Stellar.
@@ -147,7 +158,7 @@ try {
   await page.click('[data-buy="stellar"]');
   await until('bought', async () => (await text('[data-stellar-msg]')).startsWith('Bought 2 units'));
   await until('position', async () => (await text('[data-position="stellar"] [data-units]')) === '2', 60_000);
-  log('2.', await text('[data-stellar-msg]'), '· position:', await text('[data-position="stellar"] [data-units]'), 'units');
+  log('2.', await text('[data-stellar-msg]'), 'tx', await link(), '· position:', await text('[data-position="stellar"] [data-units]'), 'units');
   await shot('note-bought');
 
   // 3. Add 5 XLM, then take 5 back.
@@ -159,6 +170,24 @@ try {
   await until('withdrawn', async () => (await text('[data-stellar-msg]')).startsWith('Took back 5 XLM'));
   log('  ', await text('[data-stellar-msg]'));
   await shot('note-collateral');
+
+  // 3b. Physical settlement: the trustline from the page, a little stand-in BTC, then a reserve deposit from the page.
+  if (PHYSICAL) {
+    log('   reserve shown:', await text('[data-delivery-reserve] [data-reserve]'));
+    await until('trustline button', async () => (await page.locator('[data-add-trustline]').count()) > 0, 60_000);
+    await page.click('[data-add-trustline]');
+    await until('trusted', async () => (await text('[data-stellar-msg]')).startsWith('Your account can now hold BTC'));
+    log('3b.', await text('[data-stellar-msg]'), 'tx', await link());
+    execFileSync('stellar', ['contract', 'invoke', '--id', BTC_STANDIN, '--network', 'testnet', '--source', STANDIN, '--',
+      'mint', '--to', address, '--amount', '10000'], { stdio: 'ignore' });
+    log('   minted 0.001 stand-in BTC to it by', STANDIN);
+    await page.fill('[data-reserve-actions] input', '0.0005');
+    await page.click('[data-deposit-reserve]');
+    await until('reserve added', async () => (await text('[data-stellar-msg]')).startsWith('Added 0.0005 BTC'));
+    await until('reserve read', async () => (await text('[data-reserve]')).startsWith('0.0005'), 60_000);
+    log('  ', await text('[data-stellar-msg]'), 'tx', await link(), '· held:', await text('[data-reserve]'));
+    await shot('note-reserve');
+  }
 
   // 4. Fix the start price once the book has closed (the page re-reads the note every 20 seconds).
   if (!process.env.SKIP_STRIKE) {

@@ -7,7 +7,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { useNow } from '../lib/live';
 import { StellarNoteCard } from '../components/stellar/NoteCard';
-import { CONTRACTS, CURRENT, EXPLORER, explain } from '../stellar/config';
+import { CONTRACTS, contractFrom, CURRENT, EXPLORER, explain } from '../stellar/config';
 import { useStellarNotes } from '../stellar/hooks';
 import { calmOf } from '../stellar/story';
 
@@ -21,7 +21,7 @@ const SHOW: Array<{ id: Show; label: string }> = [
 
 export default function Stellar() {
   const [search, setSearch] = useSearchParams();
-  const contract = search.get('contract') === CONTRACTS.v3 ? CONTRACTS.v3 : CURRENT;
+  const contract = contractFrom(search.get('contract'));
   const now = useNow(1000);
   const [show, setShow] = useState<Show>('all');
   const { notes, error } = useStellarNotes(contract);
@@ -67,6 +67,7 @@ export default function Stellar() {
         <div className="seg chain-filter" role="radiogroup" aria-label="Contract">
           {[
             { key: CURRENT, name: 'Current contract' },
+            { key: CONTRACTS.v4, name: 'Earlier (v4)' },
             { key: CONTRACTS.v3, name: 'Earlier (v3)' },
           ].map((c) => (
             <button

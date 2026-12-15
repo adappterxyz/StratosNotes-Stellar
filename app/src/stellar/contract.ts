@@ -30,6 +30,8 @@ export interface Terms {
   initial_bps: number;
   maintenance_bps: number;
   stall_after: bigint;
+  /** v5: the token delivered below the money-back line at maturity; null for a cash note (absent before v5). */
+  delivery?: string | null;
 }
 export interface Note {
   terms: Terms;
@@ -47,6 +49,10 @@ export interface Note {
   last_price: bigint;
   last_price_time: bigint;
   call_by: bigint;
+  /** v5, physical settlement: tokens a unit the pending payment delivers, delivered so far a unit, the reserve. */
+  deliver_due?: bigint;
+  delivered_per_unit?: bigint;
+  reserve?: bigint;
 }
 export interface Coverage {
   value: bigint;
@@ -62,6 +68,7 @@ export interface Position {
   collateral_claimed: boolean;
   carry: bigint;
   collateral_to?: string | null;
+  delivery_claimed?: boolean;
 }
 
 /** Who holds units: a Stellar account, or an address on another chain by its CCTP domain (32 bytes). */
@@ -175,14 +182,54 @@ export async function readNote(contract: string, id: number): Promise<NoteRow> {
   return { id, n, cover };
 }
 
-/** A holder's units and what they can claim now: [cash, collateral]. */
+/** A holder's units and what they can claim now: cash, collateral, and (v5) delivered tokens. */
 export async function readMine(contract: string, id: number, h: Holder) {
-  const [pos, owed] = await Promise.all([
+  const [pos, owed, delivered] = await Promise.all([
     read<Position>(contract, 'position', a.u32(id), a.holder(h)),
     read<[bigint, bigint]>(contract, 'claimable', a.u32(id), a.holder(h)),
+    read<bigint>(contract, 'deliverable', a.u32(id), a.holder(h)).catch(() => 0n),
   ]);
-  return { units: pos.units, cash: owed[0], collateral: owed[1] };
+  return { units: pos.units, cash: owed[0], collateral: owed[1], delivered: BigInt(delivered), collateralTo: pos.collateral_to ?? null };
 }
+
+/** v5: the tokens delivery below the money-back line would take, [a unit, for the units sold] (0 before the strike). */
+export const readDeliveryNeed = (contract: string, id: number) =>
+  read<[bigint, bigint]>(contract, 'delivery_need', a.u32(id)).then(([u, t]) => [BigInt(u), BigInt(t)] as const);
+
+/** Whether an account can hold a classic asset ("CODE:ISSUER"): native always, else it needs a trustline. */
+export async function hasTrustline(asset: string, account: string): Promise<boolean> {
+  if (asset === 'native' || !asset.includes(':')) return true;
+  const [code, issuer] = asset.split(':');
+  const r = await fetch(`https://horizon-testnet.stellar.org/accounts/${account}`).then((x) => (x.ok ? x.json() : null)).catch(() => null);
+  return !!r?.balances?.some((b: any) => b.asset_code === code && b.asset_issuer === issuer);
+}
+
+/** Add a trustline for a classic asset ("CODE:ISSUER") to the connected Stellar account, signed in the wallet. */
+export async function addTrustline(asset: string): Promise<string> {
+  const signer = stellarSigner();
+  if (!signer) throw new Error('Connect a Stellar wallet first.');
+  const { S, server: srv } = await ctx();
+  const [code, issuer] = asset.split(':');
+  const account = await srv.getAccount(signer.address);
+  const tx = new S.TransactionBuilder(account, { fee: '100000', networkPassphrase: PASSPHRASE })
+    .addOperation(S.Operation.changeTrust({ asset: new S.Asset(code, issuer) }))
+    .setTimeout(120)
+    .build();
+  const signedXdr = await signer.sign(tx.toXDR());
+  const sent = await srv.sendTransaction(S.TransactionBuilder.fromXDR(signedXdr, PASSPHRASE));
+  if (sent.status === 'ERROR') throw new Error('The network refused the transaction.');
+  for (let i = 0; i < 40; i++) {
+    const r = await srv.getTransaction(sent.hash);
+    if (r.status === 'SUCCESS') return sent.hash as string;
+    if (r.status === 'FAILED') throw new Error('The transaction failed.');
+    await new Promise((x) => setTimeout(x, 1500));
+  }
+  throw new Error('The transaction was not confirmed in time.');
+}
+
+/** A token balance (a classic asset's contract, or XLM's): 0 when the account has no trustline. */
+export const tokenBalance = (token: string, account: string) =>
+  read<bigint>(token, 'balance', a.addr(account)).then(BigInt).catch(() => 0n);
 
 /** Issue a note: the terms as the contract's struct, signed by the connected wallet (the issuer). */
 export function issueNote(contract: string, t: Terms): Promise<string> {
@@ -212,6 +259,8 @@ export function issueNote(contract: string, t: Terms): Promise<string> {
         initial_bps: val.u32(S, t.initial_bps),
         maintenance_bps: val.u32(S, t.maintenance_bps),
         stall_after: val.u64(S, t.stall_after),
+        // Option<Address>: void for a cash note.
+        delivery: t.delivery ? val.addr(S, t.delivery) : S.xdr.ScVal.scvVoid(),
       }),
     ),
   );

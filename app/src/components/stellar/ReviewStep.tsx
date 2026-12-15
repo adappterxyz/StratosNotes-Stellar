@@ -13,9 +13,9 @@ import { fmtMoney } from '../../lib/format';
 import { PlayNote } from '../PlayNote';
 import { Steps, type StepState } from '../ui';
 import { IssuePreview } from '../issue/Preview';
-import { CURRENT, EXPLORER, explain } from '../../stellar/config';
+import { CURRENT, deliveryLabel, deliveryOf, EXPLORER, explain } from '../../stellar/config';
 import { issueNote, read } from '../../stellar/contract';
-import { contractTerms, couponOf, sizeOf, type Draft } from '../../stellar/terms';
+import { contractTerms, couponOf, deliveryPerUnit, sizeOf, type Draft } from '../../stellar/terms';
 import { useStellarWallet } from '../../stellar/wallet';
 import { StellarWalletRow } from './Wallets';
 
@@ -31,6 +31,7 @@ export function ReviewStep({
   p,
   schedule,
   xlm,
+  undUsd,
   errors,
   fmtT,
 }: {
@@ -38,9 +39,12 @@ export function ReviewStep({
   p: ProductParams;
   schedule: Schedule;
   xlm: number | null;
+  undUsd: number | null;
   errors: string[];
   fmtT: (s: number) => string;
 }) {
+  const tok = d.settlement === 'physical' ? deliveryOf(d.underlying) : null;
+  const perUnit = deliveryPerUnit(d, undUsd);
   const wallet = useStellarWallet();
   const [state, setState] = useState<{ sign: StepState; done?: { id: number; hash: string; strike: number } }>({
     sign: 'todo',
@@ -75,6 +79,9 @@ export function ReviewStep({
           <p className="xs muted m-0">
             Investors can pay with USDC on Stellar, Base or Solana; Circle's CCTP carries it, and pays them back on their
             own chain.
+            {tok
+              ? ` Below the money-back line they get ${tok.code} instead, on Stellar: in their own account, or for buyers from Base or Solana at the Stellar account they named.`
+              : ''}
           </p>
         </section>
         <section className="iw-rev-col" aria-labelledby="rev-commit">
@@ -98,6 +105,17 @@ export function ReviewStep({
               <b>Pay {fmtMoney(couponOf(d), 4)} USDC per unit at each check at or above the coupon line,</b> and the
               principal when the note ends, within {dur(d.graceMin)} of the check.
             </li>
+            {tok && (
+              <li data-commit-delivery>
+                <b>
+                  Below the {d.moneyBackPct}% money-back line at the end, deliver {deliveryLabel(tok)} instead of the
+                  principal: unit price ÷ start price a unit
+                  {perUnit === null ? '' : ` (about ${fmtMoney(perUnit * d.units, 6)} ${tok.code} for all ${d.units.toLocaleString()} units at today's price)`}.
+                </b>{' '}
+                Deposit it into the note's reserve before the end; the final payment counts as made only with the tokens.
+                Holders on Stellar get them in their account, holders from Base or Solana at the Stellar account they named.
+              </li>
+            )}
             <li>
               <b>Keep the cover above {d.maintenancePct}%.</b> Below it anyone can make a margin call; top up within{' '}
               {dur(d.graceMin)}, or the note defaults and holders share the XLM, unit for unit.

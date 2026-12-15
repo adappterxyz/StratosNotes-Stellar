@@ -37,11 +37,14 @@ import {
   transmitterAbi,
   waitAttested,
 } from '../stellar/cctp';
-import { BASE, CONTRACTS, CURRENT, EXPLORER, explain, FX_ORACLE, SOL, STELLAR_DOMAIN, takesSolana } from '../stellar/config';
-import { a, num, price, statusOf, write, type Holder } from '../stellar/contract';
+import { BASE, contractFrom, contractLabel, deliveryByContract, deliveryLabel, CURRENT, EXPLORER, explain, FX_ORACLE, SOL, STELLAR_DOMAIN, takesSolana } from '../stellar/config';
+import { a, addTrustline, hasTrustline, num, price, readDeliveryNeed, statusOf, write, type Holder } from '../stellar/contract';
 import { useMine, usePending, useStellarNote } from '../stellar/hooks';
 import { calmOf, coverOf, marksOf, nextOf, STELLAR_CALM } from '../stellar/story';
-import { noteParams, noteSchedule } from '../stellar/terms';
+import { deliveryOfNote, noteParams, noteSchedule } from '../stellar/terms';
+
+/** A Stellar account, shortened: G…ABCD. */
+const shortAcct = (a: string | null | undefined) => (a ? `${a.slice(0, 4)}…${a.slice(-4)}` : 'the Stellar account named');
 import { useStellarWallet } from '../stellar/wallet';
 
 type Msg = { kind: 'ok' | 'err' | 'info'; text: string; href?: string };
@@ -51,7 +54,7 @@ const baseClient = createPublicClient({ chain: baseSepolia, transport: http(BASE
 export default function StellarNote() {
   const { id: idParam } = useParams();
   const [search] = useSearchParams();
-  const contract = search.get('contract') === CONTRACTS.v3 ? CONTRACTS.v3 : CURRENT;
+  const contract = contractFrom(search.get('contract'));
   const id = Number(idParam);
   const now = useNow(1000);
   const { row, error, reload } = useStellarNote(contract, id);
@@ -67,6 +70,9 @@ export default function StellarNote() {
   const [units, setUnits] = useState('1');
   const [source, setSource] = useState<Source>('stellar');
   const [xlmAmt, setXlmAmt] = useState('10');
+  const [reserveAmt, setReserveAmt] = useState('');
+  const [need, setNeed] = useState<readonly [bigint, bigint] | null>(null);
+  const [trusts, setTrusts] = useState<boolean | null>(null);
   const [solBytes, setSolBytes] = useState<Uint8Array | null>(null);
   const [solPayout, setSolPayout] = useState('');
   const solOk = takesSolana(contract);
@@ -88,6 +94,27 @@ export default function StellarNote() {
     }),
     [st.address, evm.address, solBytes, solOk],
   );
+  // Physical settlement (v5): the token delivered below the money-back line, what delivery would take, and whether
+  // the connected Stellar account can hold the token.
+  const deliveryAddr = row?.n.terms.delivery ?? null;
+  const strikeSet = (row?.n.strike ?? 0n) > 0n;
+  useEffect(() => {
+    let live = true;
+    if (!deliveryAddr || !strikeSet) return setNeed(null);
+    void readDeliveryNeed(contract, id).then((v) => live && setNeed(v), () => live && setNeed(null));
+    return () => {
+      live = false;
+    };
+  }, [contract, id, deliveryAddr, strikeSet, bump]);
+  const deliveryAsset = deliveryAddr ? (deliveryByContract(deliveryAddr)?.asset ?? '') : '';
+  useEffect(() => {
+    let live = true;
+    if (!deliveryAsset || !st.address) return setTrusts(null);
+    void hasTrustline(deliveryAsset, st.address).then((v) => live && setTrusts(v));
+    return () => {
+      live = false;
+    };
+  }, [deliveryAsset, st.address, bump]);
   const mineSt = useMine(contract, id, holders.stellar, bump);
   const mineBase = useMine(contract, id, holders.base, bump);
   const mineSol = useMine(contract, id, holders.sol, bump);
@@ -107,6 +134,9 @@ export default function StellarNote() {
   const finished = calm !== 'open' && calm !== 'running' && calm !== 'unwinding';
   const c = coverOf(n, cover);
   const unit = num(t.unit_price);
+  const tok = deliveryOfNote(t);
+  const reserve = n.reserve ?? 0n;
+  const deliverDue = (n.deliver_due ?? 0n) * n.sold;
   const left = Number(t.cap - n.sold);
   const open = status === 'open' && now < Number(t.strike_at);
   const isIssuer = !!st.address && st.address === t.issuer;
@@ -203,6 +233,8 @@ export default function StellarNote() {
   const claimBase = () =>
     act('claim:base', 'Confirm in Freighter…', async () => {
       const hash = await write(contract, 'claim_remote', a.u32(id), a.u32(BASE.domain), a.bytes(evmBytes32(evm.address!)));
+      if ((mineBase?.cash ?? 0n) < 10n)
+        return { kind: 'ok', text: `Sent to ${shortAcct(mineBase?.collateralTo)} on Stellar.`, href: `${EXPLORER}/tx/${hash}` };
       setMsg({ kind: 'info', text: "Burned on Stellar. Waiting for Circle's attestation: keep this page open…" });
       const m = await waitAttested(hash);
       if (!m) return { kind: 'info', text: 'Burned on Stellar. Circle has not attested it yet; anyone can mint it on Base later.', href: `${EXPLORER}/tx/${hash}` };
@@ -222,6 +254,8 @@ export default function StellarNote() {
   const claimSol = () =>
     act('claim:sol', 'Confirm in Freighter…', async () => {
       const hash = await write(contract, 'claim_remote', a.u32(id), a.u32(SOL.domain), a.bytes(solBytes!));
+      if ((mineSol?.cash ?? 0n) < 10n)
+        return { kind: 'ok', text: `Sent to ${shortAcct(mineSol?.collateralTo)} on Stellar.`, href: `${EXPLORER}/tx/${hash}` };
       setMsg({ kind: 'info', text: "Burned on Stellar. Waiting for Circle's attestation: keep this page open…" });
       const m = await waitAttested(hash);
       if (!m) return { kind: 'info', text: 'Burned on Stellar. Circle has not attested it yet; anyone can mint it on Solana later.', href: `${EXPLORER}/tx/${hash}` };
@@ -240,6 +274,7 @@ export default function StellarNote() {
   const canUnwind = waitsFor !== null && n.sold > 0n && now >= waitsFor + Number(t.stall_after);
   const owed = n.due_per_unit * n.sold;
   const fromIssuer = owed > n.proceeds ? owed - n.proceeds : 0n;
+  const tokensFromPayer = deliverDue > reserve ? deliverDue - reserve : 0n;
   const anyone: Array<{ key: string; label: string; f: () => void }> = [
     ...(canFix ? [{ key: 'fix_strike', label: 'Fix the start price', f: () => void runFn('fix_strike', 'Start price fixed') }] : []),
     ...(canObserve ? [{ key: 'observe', label: `Run check ${n.next + 1}`, f: () => void runFn('observe', `Check ${n.next + 1} run`) }] : []),
@@ -247,7 +282,7 @@ export default function StellarNote() {
       ? [
           {
             key: 'fund',
-            label: `Fund the payment (${fmtMoney(num(fromIssuer), 4)} USDC)`,
+            label: `Fund the payment (${fmtMoney(num(fromIssuer), 4)} USDC${tokensFromPayer > 0n && tok ? ` + ${fmtMoney(num(tokensFromPayer), 7)} ${tok.code}` : ''})`,
             f: () =>
               void act('fund', 'Confirm in Freighter…', async () => {
                 const hash = await write(contract, 'fund', a.u32(id), a.addr(st.address!));
@@ -279,6 +314,17 @@ export default function StellarNote() {
       const hash = await write(contract, 'withdraw_collateral', a.u32(id), a.i128(xlmStroops));
       return { kind: 'ok', text: `Took back ${xlmAmt} XLM.`, href: `${EXPLORER}/tx/${hash}` };
     });
+  const reserveStroops = BigInt(Math.round((Number(reserveAmt) || 0) * 1e7));
+  const depositReserve = () =>
+    act('deposit_reserve', 'Confirm in Freighter…', async () => {
+      const hash = await write(contract, 'deposit_reserve', a.u32(id), a.addr(st.address!), a.i128(reserveStroops));
+      return { kind: 'ok', text: `Added ${reserveAmt} ${tok?.code ?? ''} to the delivery reserve.`, href: `${EXPLORER}/tx/${hash}` };
+    });
+  const trust = () =>
+    act('trust', 'Confirm in Freighter…', async () => {
+      const hash = await addTrustline(deliveryAsset);
+      return { kind: 'ok', text: `Your account can now hold ${tok?.code}.`, href: `${EXPLORER}/tx/${hash}` };
+    });
   const takeProceeds = () =>
     act('take_proceeds', 'Confirm in Freighter…', async () => {
       const hash = await write(contract, 'take_proceeds', a.u32(id));
@@ -286,7 +332,7 @@ export default function StellarNote() {
     });
 
   const position = (label: string, m: typeof mineSt, claim: () => void, key: string, where: string, min = 1n) =>
-    m && (m.units > 0n || m.cash > 0n || m.collateral > 0n) ? (
+    m && (m.units > 0n || m.cash > 0n || m.collateral > 0n || m.delivered > 0n) ? (
       <div className="stack gap-6" data-position={key}>
         <span className="label">{label}</span>
         <div className="kv">
@@ -300,12 +346,28 @@ export default function StellarNote() {
             <span className="label">Claimable</span>
             <span className="v" data-cash>
               {fmtMoney(num(m.cash), 4)} USDC{m.collateral > 0n ? ` + ${fmtMoney(num(m.collateral), 2)} XLM` : ''}
+              {m.delivered > 0n && tok ? ` + ${fmtMoney(num(m.delivered), 7)} ${tok.code}` : ''}
             </span>
           </div>
         </div>
+        {tok && key !== 'stellar' && (
+          <span className="xs muted" data-delivered-to={key}>
+            {tok.code} delivered below the money-back line, and XLM after a default, go to {shortAcct(m.collateralTo)} on
+            Stellar, the account named when buying{tok.kind === 'native' ? '' : `; it needs a trustline for ${tok.code}`}.
+          </span>
+        )}
+        {tok && key === 'stellar' && tok.kind !== 'native' && trusts === false && (
+          <div className="notice warn" data-trustline>
+            Your account has no trustline for {tok.code} yet: add it to receive the token if the note ends below the
+            money-back line (a claim with tokens fails without it).{' '}
+            <button className="btn sm" disabled={!!busy} onClick={() => void trust()} data-add-trustline>
+              Add {tok.code} to my account
+            </button>
+          </div>
+        )}
         <button
           className="btn primary"
-          disabled={!!busy || !st.address || !(m.cash >= min || m.collateral > 0n)}
+          disabled={!!busy || !st.address || !(m.cash >= min || m.collateral > 0n || m.delivered > 0n)}
           onClick={claim}
           data-claim={key}
         >
@@ -327,7 +389,7 @@ export default function StellarNote() {
             <AssetStack syms={[t.underlying]} size={28} label={false} />
             <span className="tag">{productTag(p)}</span>
             <span className="tag chain">Stellar · USDC</span>
-            {contract !== CURRENT && <span className="tag">Earlier contract (v3)</span>}
+            {contract !== CURRENT && <span className="tag">Earlier contract ({contractLabel(contract)})</span>}
           </div>
           <div className="ns-title">
             <h1>
@@ -555,7 +617,7 @@ export default function StellarNote() {
             {position('On Base Sepolia', mineBase, () => void claimBase(), 'base', 'Base', 10n)}
             {solOk && position('On Solana devnet', mineSol, () => void claimSol(), 'sol', 'Solana', 10n)}
             {(st.address || evm.address || sol.address) &&
-              ![mineSt, mineBase, mineSol].some((m) => m && (m.units > 0n || m.cash > 0n || m.collateral > 0n)) && (
+              ![mineSt, mineBase, mineSol].some((m) => m && (m.units > 0n || m.cash > 0n || m.collateral > 0n || m.delivered > 0n)) && (
                 <p className="small muted m-0">No units in the connected wallets.</p>
               )}
             {isIssuer && n.proceeds > 0n && (
@@ -612,7 +674,9 @@ export default function StellarNote() {
         {owing && (
           <div className="notice warn row" role="status">
             <AlertTriangle className="i" />
-            {fmtMoney(num(n.due_per_unit), 4)} USDC a unit is due by <When t={Number(n.due_by)} /> (
+            {fmtMoney(num(n.due_per_unit), 4)} USDC a unit
+            {(n.deliver_due ?? 0n) > 0n && tok ? ` and ${fmtMoney(num(n.deliver_due!), 7)} ${tok.code} a unit delivered` : ''} is due by{' '}
+            <When t={Number(n.due_by)} /> (
             {countdown(Number(n.due_by), now)}). Unfunded by then, the note defaults.
           </div>
         )}
@@ -676,6 +740,59 @@ export default function StellarNote() {
           </div>
         )}
 
+        {tok && (
+          <div className="stack gap-6 divider-top" data-delivery-reserve>
+            <span className="label">Delivery reserve: {deliveryLabel(tok)}</span>
+            <div className="kv">
+              <div>
+                <span className="label">Held</span>
+                <span className="v" data-reserve>
+                  {fmtMoney(num(reserve), 7)} {tok.code}
+                </span>
+              </div>
+              <div>
+                <span className="label">Delivery would take</span>
+                <span className="v" data-reserve-need>
+                  {need ? `${fmtMoney(num(need[1]), 7)} ${tok.code}` : '—'}
+                </span>
+              </div>
+              <div>
+                <span className="label">A unit</span>
+                <span className="v">{need ? `${fmtMoney(num(need[0]), 7)} ${tok.code}` : '—'}</span>
+              </div>
+              <div>
+                <span className="label">Delivered a unit</span>
+                <span className="v">{fmtMoney(num(n.delivered_per_unit ?? 0n), 7)}</span>
+              </div>
+            </div>
+            <p className="xs muted m-0">
+              Below the {t.barrier_bps / 100}% money-back line at the end, holders get {tok.code} instead of the principal:
+              unit price ÷ start price a unit{status === 'open' ? ', known once the start price is fixed' : ''}. Holders on Stellar receive it in their own account; holders who bought from
+              Base or Solana at the Stellar account they named. The final payment counts as made only with the tokens due:
+              from this reserve first, the rest from whoever funds it. What is left goes back to the issuer when the note
+              ends, and to the holders after a default.
+            </p>
+            {(status === 'open' || status === 'live' || status === 'unwinding') && (
+              <div className="row flex-wrap gap-8" data-reserve-actions>
+                <span className="with-suffix maxw-160">
+                  <input
+                    aria-label={`${tok.code} to add`}
+                    inputMode="decimal"
+                    placeholder={need && need[1] > reserve ? String(num(need[1] - reserve)) : '0'}
+                    value={reserveAmt}
+                    onChange={(e) => setReserveAmt(e.target.value)}
+                  />
+                  <span className="suffix">{tok.code}</span>
+                </span>
+                <button className="btn" disabled={!!busy || !st.address || !(reserveStroops > 0n)} onClick={() => void depositReserve()} data-deposit-reserve>
+                  Add to the reserve
+                </button>
+                <span className="xs muted">Anyone can add; it cannot be taken back before the note ends.</span>
+              </div>
+            )}
+          </div>
+        )}
+
         <span className="label">Payment schedule</span>
         <div className="scroll-x">
           <table className="t" data-schedule>
@@ -700,7 +817,7 @@ export default function StellarNote() {
                     </td>
                     <td className="small">
                       {last
-                        ? `Maturity: the principal in full at or above ${t.barrier_bps / 100}%, in proportion below; a coupon at or above ${t.coupon_barrier_bps / 100}%`
+                        ? `Maturity: the principal in full at or above ${t.barrier_bps / 100}%, ${tok ? `${tok.code} below (unit price ÷ start price a unit)` : 'in proportion below'}; a coupon at or above ${t.coupon_barrier_bps / 100}%`
                         : `A coupon of ${fmtMoney(num(t.coupon), 4)} USDC at or above ${t.coupon_barrier_bps / 100}%; repaid early at or above ${t.autocall_bps / 100}%`}
                     </td>
                     <td>
