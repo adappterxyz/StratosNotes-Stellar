@@ -528,3 +528,22 @@ fn a_check_whose_price_is_there_cannot_be_unwound() {
     w.env.ledger().set_timestamp(T0 + 1200 + 3_600);
     assert_eq!(code(w.notes.try_unwind(&id)), err(Error::NotStalled));
 }
+
+#[test]
+fn a_strike_with_no_price_for_long_cancels_the_note_and_refunds_holders() {
+    let w = world();
+    let id = w.notes.issue(&terms(&w));
+    w.notes.subscribe(&id, &w.alice, &30);
+    w.env.ledger().set_timestamp(T0 + 600);
+    assert_eq!(code(w.notes.try_fix_strike(&id)), err(Error::NoPrice));
+    w.env.ledger().set_timestamp(T0 + 600 + 3_599);
+    assert_eq!(code(w.notes.try_unwind(&id)), err(Error::NotStalled));
+    w.env.ledger().set_timestamp(T0 + 600 + 3_600);
+    w.notes.unwind(&id);
+    let n = w.notes.note(&id);
+    assert_eq!((n.status, n.proceeds), (CANCELLED, 0));
+    assert_eq!(w.collateral.balance(&w.issuer), 100_000 * XLM);
+    assert_eq!(w.notes.claim(&id, &w.alice), (300 * USDC, 0));
+    assert_eq!(w.cash.balance(&w.alice), 1_000 * USDC);
+    assert_eq!(code(w.notes.try_take_proceeds(&id)), err(Error::WrongStatus));
+}

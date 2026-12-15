@@ -21,7 +21,8 @@
 //!
 //! If the oracle stops publishing, a check cannot run. Once a check has waited `stall_after` seconds past its time
 //! without a price, anyone can `unwind` the note: the issuer owes the principal within the grace period, and the
-//! note is redeemed when it pays or defaults when it does not.
+//! note is redeemed when it pays or defaults when it does not. A strike that cannot be fixed for as long cancels
+//! the note instead: every holder gets their money back and the issuer the collateral.
 //!
 //! Investors on other chains reach a note through Circle's CCTP (module `cctp`): `subscribe_cctp` takes the
 //! attested message of a USDC burn on their chain, has Circle's forwarder mint the USDC here, and gives the units
@@ -875,8 +876,28 @@ impl Notes {
     /// Anyone, when the next check has waited `stall_after` seconds past its time and the oracle still has no
     /// price for it: the note unwinds. The issuer owes the principal of every unit within the grace period; paid
     /// (`fund`), the note is redeemed and the collateral returned; unpaid, anyone can declare the default.
+    /// Before the strike is fixed, the note is cancelled instead: holders claim back what they paid.
     pub fn unwind(env: Env, id: u32) {
         let mut note = load(&env, id);
+        let now = env.ledger().timestamp();
+        if note.status == OPEN && note.sold > 0 {
+            let at = note.terms.strike_at;
+            if now < at + note.terms.stall_after || read_price_at(&env, &note.terms, at).is_ok() {
+                panic_with_error!(&env, Error::NotStalled);
+            }
+            // The money raised goes back unit for unit; the collateral to the issuer.
+            note.status = CANCELLED;
+            note.paid_per_unit = note.terms.unit_price;
+            note.proceeds -= note.terms.unit_price * note.sold as i128;
+            token::Client::new(&env, &note.terms.collateral).transfer(
+                &env.current_contract_address(),
+                &note.terms.issuer,
+                &note.terms.collateral_amount,
+            );
+            save(&env, id, &note);
+            Unwound { id, check: 0, due_per_unit: note.terms.unit_price, due_by: now }.publish(&env);
+            return;
+        }
         if note.status != LIVE {
             panic_with_error!(&env, Error::WrongStatus);
         }
@@ -884,7 +905,6 @@ impl Notes {
             panic_with_error!(&env, Error::PaymentPending);
         }
         let at = note.terms.observations.get_unchecked(note.next);
-        let now = env.ledger().timestamp();
         if now < at + note.terms.stall_after || read_price_at(&env, &note.terms, at).is_ok() {
             panic_with_error!(&env, Error::NotStalled);
         }
