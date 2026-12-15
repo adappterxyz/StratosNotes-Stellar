@@ -1,9 +1,10 @@
 # notes.markets
 
 > **Stellar Hacks: Full Orbit.** The entry is in [`stellar/`](stellar/README.md): the notes engine as a Soroban
-> contract on Stellar testnet, with notes that a wallet on Base buys and is paid from through Circle CCTP, and an
-> app page at [`landing/public/stellar/`](landing/public/stellar/index.html). Contract
-> `CCR3XBX6LWDII7XJBSFU2GPGKVDUGXZB6STIJASWBYFSGY7ATL6KK4UW`; the transactions of a full run are in that README.
+> contract on Stellar testnet, collateralised in XLM that Reflector values all along (margin calls, top-ups, an exit
+> when the oracle stops), with notes that a wallet on Base buys and is paid from through Circle CCTP, and an app page
+> at [`landing/public/stellar/`](landing/public/stellar/index.html). Contract
+> `CDXLJA56MDM7I2U366BJC3KI5QTGUUPXQCY5CIKWZKGKNVNSXSYFKFN3`; the transactions of every run are in that README.
 > Everything under `stellar/` and that page was written from 14 December 2026; the rest of this repository is the
 > earlier notes.markets work on other chains (tag `pre-stellar-hacks`), described below.
 
