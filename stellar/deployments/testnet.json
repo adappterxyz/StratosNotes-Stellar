@@ -1,7 +1,8 @@
 {
   "network": "testnet",
-  "notes": "CDXLJA56MDM7I2U366BJC3KI5QTGUUPXQCY5CIKWZKGKNVNSXSYFKFN3",
-  "deployTx": "466f1d79a5b39fb7ec06c96431f38cfe5edc7f6580a3d1e60079ccc38e8b9117",
+  "notes": "CAIIR3KICS2DPESJYX3Y465X6BUBPYBNSCKAISXI2Z3OUZR6ZHDY3XGV",
+  "deployTx": "95c2a801c4bc138ddeb20ae03ca4641a913b76de727e940f6b6098b4b9f1c87b",
+  "version": 4,
   "cash": {
     "symbol": "USDC",
     "decimals": 7,
@@ -37,6 +38,11 @@
     ],
     "checked": "2026-12-15: EUR moves; XAU unchanged for 12 h on testnet"
   },
+  "notesV3": {
+    "contract": "CDXLJA56MDM7I2U366BJC3KI5QTGUUPXQCY5CIKWZKGKNVNSXSYFKFN3",
+    "deployTx": "466f1d79a5b39fb7ec06c96431f38cfe5edc7f6580a3d1e60079ccc38e8b9117",
+    "note": "third deployment: collateral valued by Reflector, margin calls, unwind; Base investors over CCTP"
+  },
   "notesV2": {
     "contract": "CCR3XBX6LWDII7XJBSFU2GPGKVDUGXZB6STIJASWBYFSGY7ATL6KK4UW",
     "deployTx": "c219a1f025d7a9fc1216678aa80efc4c7dd82ae6506744125bdc0cc8b70321b2",
@@ -57,6 +63,12 @@
       "usdc": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
       "tokenMessenger": "0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA",
       "messageTransmitter": "0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275"
+    },
+    "solanaDevnet": {
+      "domain": 5,
+      "usdc": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+      "tokenMessengerMinterV2": "CCTPV2vPZJS2u2BBsUoscuikbYjnpFmbFsvVuJdgUMQe",
+      "messageTransmitterV2": "CCTPV2Sm4AdWt5296sk4P66VBZ7bEhcARwFaaS9YPbeC"
     }
   }
 }

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <title>Notes on Stellar · notes.markets</title>
-<meta name="description" content="Structured notes issued and paid on Stellar testnet, open to investors on Base through Circle's CCTP.">
+<meta name="description" content="Structured notes issued and paid on Stellar testnet, open to investors on Base and Solana through Circle's CCTP.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap">
@@ -39,7 +39,7 @@ h2 { font-size: 20px; letter-spacing: -0.02em; font-weight: 600; }
 .panel { margin-top: 24px; background: var(--white); border: 1px solid var(--border); }
 .panel > .head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 24px; border-bottom: 1px solid var(--border); }
 .panel > .body { padding: 20px 24px; }
-.wallets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; }
+.wallets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; }
 .wallets > div { padding: 16px 24px; }
 .wallets > div + div { border-left: 1px solid var(--border); }
 .wallets p { font-size: 14px; color: var(--slate); margin-top: 4px; overflow-wrap: anywhere; }
@@ -71,7 +71,7 @@ select { padding: 9px 10px; border: 1px solid var(--border-strong); border-radiu
 .sched { margin-top: 18px; border-top: 1px solid var(--border); }
 .sched div { display: grid; grid-template-columns: 110px 1fr 1fr; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
 .sched .done { color: var(--muted); }
-.acts { margin-top: 18px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.acts { margin-top: 18px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .act { border: 1px solid var(--border); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .act p { font-size: 13px; color: var(--slate); }
 .status { font-size: 13px; color: var(--slate); margin-top: 12px; overflow-wrap: anywhere; }
@@ -80,6 +80,9 @@ select { padding: 9px 10px; border: 1px solid var(--border-strong); border-radiu
 ul.plain { margin: 10px 0 0 18px; font-size: 14px; color: var(--slate); }
 ul.plain li { margin-top: 6px; }
 footer { margin-top: 40px; font-size: 13px; color: var(--muted); }
+@media (max-width: 980px) {
+  .acts { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 760px) {
   .wallets, .acts { grid-template-columns: minmax(0, 1fr); }
   .wallets > div + div { border-left: 0; border-top: 1px solid var(--border); }
@@ -96,8 +99,8 @@ footer { margin-top: 40px; font-size: 13px; color: var(--muted); }
     <span class="asof">Stellar testnet · test money only</span>
   </header>
 
-  <h1>Structured notes on Stellar, open to investors on Base</h1>
-  <p class="lede">An issuer locks XLM, sells units for USDC, and the note pays coupons and principal by itself as an oracle on Stellar reports the price. The XLM is valued all along: if it stops covering the principal, anyone can make a margin call. Investors on Base buy and get paid in USDC on Base: Circle's CCTP carries it. Everything on this page is read from the contract, live.</p>
+  <h1>Structured notes on Stellar, open to investors on Base and Solana</h1>
+  <p class="lede">An issuer locks XLM, sells units for USDC, and the note pays coupons and principal by itself as an oracle on Stellar reports the price. The XLM is valued all along: if it stops covering the principal, anyone can make a margin call. Investors on Base and on Solana buy and get paid in USDC on their own chain: Circle's CCTP carries it. Everything on this page is read from the contract, live.</p>
 
   <section class="panel" aria-label="Wallets">
     <div class="wallets">
@@ -110,6 +113,11 @@ footer { margin-top: 40px; font-size: 13px; color: var(--muted); }
         <span class="label">On Base Sepolia</span>
         <p id="evm-wallet">Not connected. Any browser wallet.</p>
         <div class="row" style="margin-top:10px"><button class="btn" id="evm-connect">Connect wallet</button></div>
+      </div>
+      <div>
+        <span class="label">On Solana devnet</span>
+        <p id="sol-wallet">Not connected. Phantom or Solflare, set to Devnet.</p>
+        <div class="row" style="margin-top:10px"><button class="btn" id="sol-connect">Connect wallet</button></div>
       </div>
     </div>
   </section>
@@ -155,14 +163,15 @@ footer { margin-top: 40px; font-size: 13px; color: var(--muted); }
         <li><strong>The collateral is valued.</strong> XLM is priced by Reflector and counted after a haircut against the principal. At issue it must cover the whole book at the initial level, and the issuer can take back only what is above it. Under the maintenance level anyone can open a margin call; the issuer, or anyone, tops it up within the grace period, or anyone can declare the default.</li>
         <li><strong>If the oracle stops.</strong> A check that has had no price for the note's stall time lets anyone unwind the note: the issuer owes the principal within the grace period, or it defaults. A start price that never comes cancels the note and every holder gets their money back.</li>
         <li><strong>From Base.</strong> A purchase burns USDC on Base; Circle attests it in about 20 minutes and the contract here mints it and records the units for the Base address. It checks Circle's signatures itself. Payouts are burned here and minted on Base the same way.</li>
-        <li><strong>Collateral stays on Stellar.</strong> A Base investor names a Stellar account when buying; after a default their XLM goes there.</li>
-        <li><strong>Limits.</strong> Testnet only. One note type (an autocallable on one underlying). The collateral is never sold for holders: after a default they receive the XLM itself. No audit.</li>
+        <li><strong>From Solana.</strong> The same, from Solana devnet: Circle attests a burn there in under a minute. CCTP pays out on Solana to a USDC token account, not to the wallet, so the burn you sign names your own USDC account (the wallet's associated one) and every coupon, redemption and refund is minted there. Whoever delivers the payout creates that account if it is missing.</li>
+        <li><strong>Collateral stays on Stellar.</strong> An investor on Base or Solana names a Stellar account when buying; after a default their XLM goes there.</li>
+        <li><strong>Limits.</strong> Testnet only. One note type (an autocallable on one underlying). The collateral is never sold for holders: after a default they receive the XLM itself. A Solana burn that names no USDC account buys nothing: it is held until the wallet signs for one (the contract's <span class="mono">set_payout</span>; this page always names one). A payout to a Solana account that was closed waits until someone recreates it and delivers. No audit.</li>
       </ul>
     </div>
   </section>
 
   <footer>
-    Contract <a id="contract-link" class="mono" target="_blank" rel="noreferrer"></a> ·
+    Contract <a id="contract-link" class="mono" target="_blank" rel="noreferrer"></a> (<a id="contract-switch"></a>) ·
     Prices: <a href="https://reflector.network" target="_blank" rel="noreferrer">Reflector</a> ·
     Transfers: <a href="https://developers.circle.com/cctp" target="_blank" rel="noreferrer">Circle CCTP</a>
   </footer>
@@ -174,9 +183,13 @@ const S = window.StellarSdk; // the SDK's own browser build
 import * as F from 'https://esm.sh/@stellar/freighter-api@6.0.1';
 import { createPublicClient, createWalletClient, custom, http, erc20Abi, parseAbi, toHex, pad } from 'https://esm.sh/viem@2.58.13';
 import { baseSepolia } from 'https://esm.sh/viem@2.58.13/chains';
+import { Connection, PublicKey, Keypair, SystemProgram, Transaction, TransactionInstruction } from 'https://esm.sh/@solana/web3.js@1.98.4';
+import { Buffer } from 'https://esm.sh/buffer@6.0.3';
 
 // ---- Where everything lives (stellar/deployments/testnet.json) -------------------------------------------------
-const NOTES = new URLSearchParams(location.search).get('contract') ?? 'CDXLJA56MDM7I2U366BJC3KI5QTGUUPXQCY5CIKWZKGKNVNSXSYFKFN3';
+const CURRENT = 'CAIIR3KICS2DPESJYX3Y465X6BUBPYBNSCKAISXI2Z3OUZR6ZHDY3XGV'; // v4: investors on Base and Solana
+const V3 = 'CDXLJA56MDM7I2U366BJC3KI5QTGUUPXQCY5CIKWZKGKNVNSXSYFKFN3'; // v3: investors on Base
+const NOTES = new URLSearchParams(location.search).get('contract') ?? CURRENT;
 const ORACLE = 'CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63'; // Reflector, crypto: also prices XLM
 const FX_ORACLE = 'CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W'; // Reflector, currencies and gold
 const USDC = 'CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA';
@@ -188,6 +201,18 @@ const READER = 'GBRBE72PFLWMLNR367W57PDXUBJWNWMKXXITXFKL6VDHKOTSLMXFVLQ7';
 const FORWARDER = 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ';
 const BASE = { domain: 6, usdc: '0x036CbD53842c5426634e7929541eC2318f3dCF7e', messenger: '0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA', transmitter: '0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275' };
 const IRIS = 'https://iris-api-sandbox.circle.com';
+/** Circle's CCTP V2 programs on Solana devnet, and devnet USDC. */
+const SOL = {
+  domain: 5,
+  rpc: 'https://api.devnet.solana.com',
+  usdc: new PublicKey('4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU'),
+  transmitter: new PublicKey('CCTPV2Sm4AdWt5296sk4P66VBZ7bEhcARwFaaS9YPbeC'),
+  minter: new PublicKey('CCTPV2vPZJS2u2BBsUoscuikbYjnpFmbFsvVuJdgUMQe'),
+  token: new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'),
+  ata: new PublicKey('ATokenGPvbdGVxr1b2hYZzsjVhv1T9oKoQ2EhPqmWbFB'),
+};
+/** Solana holders are paid only by a contract that knows where: v4 on. */
+const TAKES_SOLANA = NOTES !== V3 && NOTES !== 'CCR3XBX6LWDII7XJBSFU2GPGKVDUGXZB6STIJASWBYFSGY7ATL6KK4UW';
 const STATUS = ['open', 'live', 'redeemed', 'defaulted', 'cancelled', 'unwinding'];
 const EXPLORER = 'https://stellar.expert/explorer/testnet';
 
@@ -201,6 +226,8 @@ const when = (t) => new Date(Number(t) * 1000).toLocaleString(undefined, { dateS
 const pct = (bps) => `${Number(bps) / 100}%`;
 $('contract-link').textContent = short(NOTES);
 $('contract-link').href = `${EXPLORER}/contract/${NOTES}`;
+$('contract-switch').textContent = NOTES === CURRENT ? 'earlier contract, v3' : 'current contract';
+$('contract-switch').href = NOTES === CURRENT ? `?contract=${V3}` : location.pathname;
 
 // ---- Reading and writing the contract --------------------------------------------------------------------------
 const u32 = (n) => S.nativeToScVal(n, { type: 'u32' });
@@ -226,7 +253,7 @@ async function readOn(on, fn, ...args) {
 const read = (fn, ...args) => readOn(contract, fn, ...args);
 /** Freighter signs; an automated test of this page may stand in for it (window.__snTestSigner: { address, sign }). */
 const signer = () => window.__snTestSigner;
-const CONTRACT_ERRORS = { 1: 'Those terms are not valid.', 3: 'The book is closed.', 4: 'More units than are left.', 5: 'Too early.', 6: 'Not at this stage of the note.', 7: 'A payment is waiting to be funded.', 9: 'The oracle has no price for that time yet.', 10: 'The oracle has not published that time yet: try again in a few minutes.', 11: 'The grace period has not passed.', 12: 'Nothing to claim.', 13: 'Not a valid amount.', 16: 'The attestation was not accepted.', 17: 'That transfer was not addressed to this contract.', 18: 'That transfer was already credited.', 20: 'The collateral covers what is required: no margin call.', 21: 'The collateral would not cover the initial level.', 22: 'A margin call is open.', 23: 'The check is not overdue, or its price is there: run the check instead.' };
+const CONTRACT_ERRORS = { 24: 'No USDC account on Solana is known for this wallet yet.', 1: 'Those terms are not valid.', 3: 'The book is closed.', 4: 'More units than are left.', 5: 'Too early.', 6: 'Not at this stage of the note.', 7: 'A payment is waiting to be funded.', 9: 'The oracle has no price for that time yet.', 10: 'The oracle has not published that time yet: try again in a few minutes.', 11: 'The grace period has not passed.', 12: 'Nothing to claim.', 13: 'Not a valid amount.', 16: 'The attestation was not accepted.', 17: 'That transfer was not addressed to this contract.', 18: 'That transfer was already credited.', 20: 'The collateral covers what is required: no margin call.', 21: 'The collateral would not cover the initial level.', 22: 'A margin call is open.', 23: 'The check is not overdue, or its price is there: run the check instead.' };
 const explain = (e) => {
   const text = String(e?.message ?? e);
   const code = /Error\(Contract, #(\d+)\)/.exec(text)?.[1];
@@ -280,6 +307,93 @@ $('evm-connect').onclick = async () => {
   }
 };
 
+// A Solana wallet: Phantom or Solflare; an automated test may stand in (window.__snTestSolana: { publicKey, sign }).
+const sol = { key: null, provider: null, conn: new Connection(SOL.rpc, 'confirmed') };
+const solProvider = () => {
+  const t = window.__snTestSolana;
+  if (t) {
+    const b64 = (u8) => btoa(String.fromCharCode(...u8));
+    return {
+      connect: async () => ({ publicKey: new PublicKey(t.publicKey) }),
+      // The stand-in gets the serialized transaction and gives it back signed.
+      signTransaction: async (tx) => Transaction.from(Buffer.from(await t.sign(b64(tx.serialize({ requireAllSignatures: false, verifySignatures: false }))), 'base64')),
+    };
+  }
+  return window.phantom?.solana ?? window.solflare ?? window.solana ?? null;
+};
+$('sol-connect').onclick = async () => {
+  try {
+    const p = solProvider();
+    if (!p) throw new Error('No Solana wallet found. Install Phantom or Solflare.');
+    const r = await p.connect();
+    sol.key = new PublicKey((r?.publicKey ?? p.publicKey).toString());
+    sol.provider = p;
+    $('sol-wallet').textContent = `${short(sol.key.toBase58())} connected. Payouts go to its USDC account ${short(ataOf(sol.key).toBase58())}.`;
+    render();
+  } catch (e) {
+    $('sol-wallet').textContent = explain(e);
+  }
+};
+
+// ---- Solana devnet through CCTP --------------------------------------------------------------------------------
+const seed = (s) => (typeof s === 'string' ? new TextEncoder().encode(s) : s instanceof PublicKey ? s.toBytes() : s);
+const pdaOf = (program, ...seeds) => PublicKey.findProgramAddressSync(seeds.map(seed), program)[0];
+/** A wallet's associated USDC account: where its payouts are minted. */
+const ataOf = (owner) => pdaOf(SOL.ata, owner, SOL.token, SOL.usdc);
+const le = (n, bytes) => { const b = Buffer.alloc(bytes); bytes === 4 ? b.writeUInt32LE(n) : b.writeBigUInt64LE(BigInt(n)); return b; };
+const vecOf = (b) => Buffer.concat([le(b.length, 4), Buffer.from(b)]);
+const acc = (pubkey, isWritable = false, isSigner = false) => ({ pubkey, isWritable, isSigner });
+/** Circle's `deposit_for_burn_with_hook` (discriminator from its v2 IDL), minted to the forwarder on Stellar. */
+function solBurn(owner, from, event, amount6, hook) {
+  const M = SOL.minter;
+  const fwd = Buffer.from(strkeyBytes32(FORWARDER).slice(2), 'hex');
+  const data = Buffer.concat([Buffer.from([111, 245, 62, 131, 204, 108, 223, 155]), le(amount6, 8), le(27, 4), fwd, fwd, le(0, 8), le(2000, 4), vecOf(hook)]);
+  return new TransactionInstruction({ programId: M, data, keys: [
+    acc(owner, false, true), acc(owner, true, true), acc(pdaOf(M, 'sender_authority')), acc(from, true),
+    acc(pdaOf(M, 'denylist_account', owner)), acc(pdaOf(SOL.transmitter, 'message_transmitter'), true),
+    acc(pdaOf(M, 'token_messenger')), acc(pdaOf(M, 'remote_token_messenger', '27')), acc(pdaOf(M, 'token_minter')),
+    acc(pdaOf(M, 'local_token', SOL.usdc), true), acc(SOL.usdc, true), acc(event, true, true),
+    acc(SOL.transmitter), acc(M), acc(SOL.token), acc(SystemProgram.programId), acc(pdaOf(M, '__event_authority')), acc(M),
+  ] });
+}
+/** Circle's `receive_message` for a payout burned on Stellar, with the minter's accounts after the transmitter's. */
+async function solReceive(payer, message, attestation) {
+  const M = SOL.minter, T = SOL.transmitter;
+  const info = await sol.conn.getAccountInfo(pdaOf(M, 'token_messenger'));
+  const feeRecipient = new PublicKey(info.data.subarray(109, 141));
+  const remoteToken = message.subarray(152, 184);
+  const domain = String(message.readUInt32BE(4));
+  return new TransactionInstruction({ programId: T, data: Buffer.concat([Buffer.from([38, 144, 127, 225, 31, 225, 238, 25]), vecOf(message), vecOf(attestation)]), keys: [
+    acc(payer, true, true), acc(payer, false, true), acc(pdaOf(T, 'message_transmitter_authority', M)), acc(pdaOf(T, 'message_transmitter')),
+    acc(pdaOf(T, 'used_nonce', message.subarray(12, 44)), true), acc(M), acc(SystemProgram.programId), acc(pdaOf(T, '__event_authority')), acc(T),
+    acc(pdaOf(M, 'token_messenger')), acc(pdaOf(M, 'remote_token_messenger', domain)), acc(pdaOf(M, 'token_minter'), true),
+    acc(pdaOf(M, 'local_token', SOL.usdc), true), acc(pdaOf(M, 'token_pair', domain, remoteToken)), acc(pdaOf(SOL.ata, feeRecipient, SOL.token, SOL.usdc), true),
+    acc(new PublicKey(message.subarray(184, 216)), true), acc(pdaOf(M, 'custody', SOL.usdc), true), acc(SOL.token), acc(pdaOf(M, '__event_authority')), acc(M),
+  ] });
+}
+/** The associated token program's CreateIdempotent: the payout account, made if it is missing. */
+const createAta = (payer, owner) => new TransactionInstruction({ programId: SOL.ata, data: Buffer.from([1]), keys: [
+  acc(payer, true, true), acc(ataOf(owner), true), acc(owner), acc(SOL.usdc), acc(SystemProgram.programId), acc(SOL.token),
+] });
+/** Sign with the wallet (and any extra keypairs), send, and wait for confirmation. */
+async function solSend(tx, extra = []) {
+  const { blockhash, lastValidBlockHeight } = await sol.conn.getLatestBlockhash();
+  tx.recentBlockhash = blockhash;
+  tx.feePayer = sol.key;
+  const signed = await sol.provider.signTransaction(tx);
+  for (const k of extra) signed.partialSign(k);
+  const sig = await sol.conn.sendRawTransaction(signed.serialize());
+  const r = await sol.conn.confirmTransaction({ signature: sig, blockhash, lastValidBlockHeight }, 'confirmed');
+  if (r.value.err) throw new Error('The Solana transaction failed.');
+  return sig;
+}
+async function solUsdcAccounts(owner) {
+  const r = await sol.conn.getParsedTokenAccountsByOwner(owner, { mint: SOL.usdc });
+  return r.value.map((v) => ({ account: v.pubkey, amount: BigInt(v.account.data.parsed.info.tokenAmount.amount) }));
+}
+const bytesVal = (u8) => S.xdr.ScVal.scvBytes(u8);
+const holderSol = (key) => S.xdr.ScVal.scvVec([sym('Remote'), u32(SOL.domain), bytesVal(key.toBytes())]);
+
 // ---- Base Sepolia through CCTP ---------------------------------------------------------------------------------
 const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 function strkeyBytes32(key) {
@@ -288,9 +402,10 @@ function strkeyBytes32(key) {
   return toHex(Uint8Array.from(bits.match(/.{8}/g).slice(1, 33).map((b) => parseInt(b, 2))));
 }
 const text = (s) => Array.from(new TextEncoder().encode(s), (b) => b.toString(16).padStart(2, '0')).join('');
-/** The forwarder's hook (the recipient contract as text), then ours: the note's number and the collateral account. */
-const hookFor = (id, collateralTo) =>
-  `0x${'00'.repeat(28)}${(56).toString(16).padStart(8, '0')}${text(NOTES)}${id.toString(16).padStart(8, '0')}${text(collateralTo)}`;
+/** The forwarder's hook (the recipient contract as text), then ours: the note's number, the collateral account and,
+ * from Solana, the USDC account payouts are minted to. */
+const hookFor = (id, collateralTo, payoutTo = null) =>
+  `0x${'00'.repeat(28)}${(56).toString(16).padStart(8, '0')}${text(NOTES)}${id.toString(16).padStart(8, '0')}${text(collateralTo)}${payoutTo ? Buffer.from(payoutTo.toBytes()).toString('hex') : ''}`;
 const messengerAbi = parseAbi(['function depositForBurnWithHook(uint256 amount, uint32 destinationDomain, bytes32 mintRecipient, address burnToken, bytes32 destinationCaller, uint256 maxFee, uint32 minFinalityThreshold, bytes hookData)']);
 const transmitterAbi = parseAbi(['function receiveMessage(bytes message, bytes attestation) returns (bool)']);
 async function attestationOf(domain, tx) {
@@ -321,6 +436,10 @@ async function load() {
       mine.st = await read('position', u32(id), holderStellar(st.address));
       mine.stOwed = await read('claimable', u32(id), holderStellar(st.address));
     }
+    if (sol.key && TAKES_SOLANA) {
+      mine.sol = await read('position', u32(id), holderSol(sol.key));
+      mine.solOwed = await read('claimable', u32(id), holderSol(sol.key));
+    }
     if (evm.address) {
       mine.evm = await read('position', u32(id), holderRemote(BASE.domain, evm.address));
       mine.evmOwed = await read('claimable', u32(id), holderRemote(BASE.domain, evm.address));
@@ -328,7 +447,9 @@ async function load() {
     out.push({ id, n, mine, cover });
   }
   notes = out.reverse();
+  solPayout = sol.key && TAKES_SOLANA ? await read('payout_to', u32(SOL.domain), bytesVal(sol.key.toBytes())).catch(() => null) : null;
 }
+let solPayout = null;
 function coverHtml(id, n, cover) {
   if (n.status !== 0 && n.status !== 1) return '';
   if (!cover) return `<div class="cover">The collateral's value waits for a fresh XLM price from Reflector.</div>`;
@@ -374,7 +495,11 @@ function noteHtml({ id, n, mine, cover }) {
   const stUnits = mine.st?.units ?? 0n, evmUnits = mine.evm?.units ?? 0n;
   const [stCash, stColl] = mine.stOwed ?? [0n, 0n];
   const [evmCash, evmColl] = mine.evmOwed ?? [0n, 0n];
-  const myBurns = pending.filter((p) => p.note === id);
+  const solUnits = mine.sol?.units ?? 0n;
+  const [solCash, solColl] = mine.solOwed ?? [0n, 0n];
+  const myBurns = pending.filter((p) => p.note === id && p.chain !== 'sol');
+  const solBurns = pending.filter((p) => p.note === id && p.chain === 'sol');
+  const payoutText = solPayout ? new PublicKey(Uint8Array.from(solPayout)).toBase58() : null;
   return `<section class="panel" data-note="${id}">
     <div class="head">
       <h2>Note ${id} · ${esc(t.underlying)} autocallable</h2>
@@ -421,6 +546,15 @@ function noteHtml({ id, n, mine, cover }) {
           ${myBurns.map((p) => `<p>Burn <a class="mono" href="https://sepolia.basescan.org/tx/${p.tx}" target="_blank" rel="noreferrer">${short(p.tx)}</a>: ${p.ready ? 'attested.' : "waiting for Circle's attestation."} <button class="btn" data-deliver="${p.tx}" ${p.ready && st.address ? '' : 'disabled'}>Deliver to Stellar</button></p>`).join('')}
           ${evm.address ? `<p>${short(evm.address)} holds <strong>${evmUnits}</strong> units. Claimable: <strong>${amount(evmCash)} USDC</strong> on Base${evmColl > 0n ? ` and <strong>${amount(evmColl)} XLM</strong> on Stellar` : ''}.</p>
           <div class="row"><button class="btn" data-claim="evm:${id}" ${(evmCash >= 10n || evmColl > 0n) && st.address ? '' : 'disabled'}>Claim to Base</button></div>` : open ? '' : '<p>Connect a Base wallet to see its units.</p>'}
+        </div>
+        <div class="act">
+          <span class="label">With USDC on Solana devnet</span>
+          ${!TAKES_SOLANA ? '<p>This earlier contract takes no investors from Solana: switch to the current one.</p>' : `
+          ${open ? `<div class="row"><input class="units" inputmode="numeric" value="1" aria-label="Units" data-units="sol:${id}"><button class="btn primary" data-buy="sol:${id}" ${sol.key && st.address ? '' : 'disabled'}>Buy from Solana</button></div>
+          <p>${sol.key && st.address ? `Burns USDC on Solana for this note; Circle attests it in under a minute. The burn names your USDC account <span class="mono" data-payout-shown="${id}">${ataOf(sol.key).toBase58()}</span>: coupons, redemption and refunds are minted there. Collateral, if the note defaults, goes to ${short(st.address)} on Stellar.` : 'Connect a Solana wallet and Freighter: the Solana wallet pays, the Stellar account is where collateral would go.'}</p>` : ''}
+          ${solBurns.map((p) => `<p>Burn <a class="mono" href="https://explorer.solana.com/tx/${p.tx}?cluster=devnet" target="_blank" rel="noreferrer">${short(p.tx)}</a>: ${p.ready ? 'attested.' : "waiting for Circle's attestation."} <button class="btn" data-deliver="${p.tx}" ${p.ready && st.address ? '' : 'disabled'}>Deliver to Stellar</button></p>`).join('')}
+          ${sol.key ? `<p>${short(sol.key.toBase58())} holds <strong>${solUnits}</strong> units. Claimable: <strong>${amount(solCash)} USDC</strong> on Solana${solColl > 0n ? ` and <strong>${amount(solColl)} XLM</strong> on Stellar` : ''}.${payoutText ? ` Paid to <span class="mono">${short(payoutText)}</span>.` : ''}</p>
+          <div class="row"><button class="btn" data-claim="sol:${id}" ${(solCash >= 10n || solColl > 0n) && st.address ? '' : 'disabled'}>Claim to Solana</button></div>` : open ? '' : '<p>Connect a Solana wallet to see its units.</p>'}`}
         </div>
       </div>
       <div class="status" data-status="${id}" role="status"></div>
@@ -476,6 +610,19 @@ document.addEventListener('click', async (ev) => {
         await write('subscribe', [u32(Number(id)), addr(st.address), u64(units)]);
         return `Bought ${units} units.`;
       });
+    } else if (where === 'sol') {
+      await act(id, 'Confirm in your Solana wallet…', async () => {
+        const usdc = (units * n.terms.unit_price) / 10n; // 7 decimals on Stellar, 6 on Solana
+        const from = (await solUsdcAccounts(sol.key)).sort((a, b) => (b.amount > a.amount ? 1 : -1)).find((a) => a.amount >= usdc);
+        if (!from) throw new Error(`The wallet holds less than ${Number(usdc) / 1e6} USDC on Solana devnet (Circle's faucet gives some).`);
+        const payout = ataOf(sol.key);
+        const event = Keypair.generate(); // the account Circle's program writes the message to
+        const hook = Buffer.from(hookFor(Number(id), st.address, payout).slice(2), 'hex');
+        const tx = await solSend(new Transaction().add(solBurn(sol.key, from.account, event.publicKey, usdc, hook)), [event]);
+        pending.push({ note: Number(id), tx, ready: false, chain: 'sol' });
+        savePending();
+        return `Burned on Solana, naming ${short(payout.toBase58())} for payouts. Circle attests it in under a minute; the Deliver button then turns on.`;
+      });
     } else {
       await act(id, 'Confirm in your Base wallet…', async () => {
         const usdc = (units * n.terms.unit_price) / 10n; // 7 decimals on Stellar, 6 on Base
@@ -495,12 +642,12 @@ document.addEventListener('click', async (ev) => {
   } else if (d.deliver) {
     const p = pending.find((x) => x.tx === d.deliver);
     await act(p.note, 'Confirm in Freighter…', async () => {
-      const m = await attestationOf(BASE.domain, p.tx);
+      const m = await attestationOf(p.chain === 'sol' ? SOL.domain : BASE.domain, p.tx);
       const bytes = (h) => S.xdr.ScVal.scvBytes(hexBytes(h));
       await write('subscribe_cctp', [bytes(m.message), bytes(m.attestation)]);
       pending.splice(pending.indexOf(p), 1);
       savePending();
-      return 'Delivered: the units are recorded for the Base address.';
+      return `Delivered: the units are recorded for the ${p.chain === 'sol' ? 'Solana' : 'Base'} address.`;
     });
   } else if (d.claim) {
     const [where, id] = d.claim.split(':');
@@ -508,6 +655,25 @@ document.addEventListener('click', async (ev) => {
       await act(id, 'Confirm in Freighter…', async () => {
         await write('claim', [u32(Number(id)), addr(st.address)]);
         return 'Claimed.';
+      });
+    } else if (where === 'sol') {
+      await act(id, 'Confirm in Freighter…', async () => {
+        const hash = await write('claim_remote', [u32(Number(id)), u32(SOL.domain), bytesVal(sol.key.toBytes())]);
+        say(id, "Burned on Stellar. Waiting for Circle's attestation: keep this page open…");
+        let m = null;
+        for (let i = 0; i < 240 && !m; i++) {
+          await new Promise((x) => setTimeout(x, 5000));
+          m = await attestationOf(27, hash);
+        }
+        if (!m) return `Burned on Stellar (${short(hash)}). Circle has not attested it yet; anyone can mint it on Solana later.`;
+        say(id, 'Attested. Confirm in your Solana wallet…');
+        const message = Buffer.from(m.message.slice(2), 'hex');
+        const to = new PublicKey(message.subarray(184, 216));
+        const tx = new Transaction();
+        if (to.equals(ataOf(sol.key))) tx.add(createAta(sol.key, sol.key)); // the payout account, if it was closed
+        tx.add(await solReceive(sol.key, message, Buffer.from(m.attestation.slice(2), 'hex')));
+        const sig = await solSend(tx);
+        return `Paid: the USDC is in ${short(to.toBase58())} on Solana (${short(sig)}).`;
       });
     } else {
       await act(id, 'Confirm in Freighter…', async () => {
@@ -611,11 +777,11 @@ $('issue-btn').onclick = async () => {
   $('issue-btn').disabled = !st.address;
 };
 
-// Burns waiting for Circle: check every 20 seconds.
+// Burns waiting for Circle: check every 20 seconds (a Solana burn is attested in under a minute).
 setInterval(async () => {
   let changed = false;
   for (const p of pending) {
-    if (!p.ready && (await attestationOf(BASE.domain, p.tx).catch(() => null))) { p.ready = true; changed = true; }
+    if (!p.ready && (await attestationOf(p.chain === 'sol' ? SOL.domain : BASE.domain, p.tx).catch(() => null))) { p.ready = true; changed = true; }
   }
   if (changed) { savePending(); render(); }
 }, 20_000);

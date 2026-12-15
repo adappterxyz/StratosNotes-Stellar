@@ -13,7 +13,7 @@
  * runner needs no right over the notes, only an account that pays the transaction fees.
  *
  * It drives the Stellar CLI (`stellar`, on PATH), which holds the keys. Environment:
- *   NOTES      the contract id or CLI alias               (default: the id in stellar/deployments/testnet.json)
+ *   NOTES      contract ids or CLI aliases, comma-separated (default: the id in stellar/deployments/testnet.json)
  *   SOURCE     the CLI identity that signs and pays fees   (default sn-issuer)
  *   NETWORK    testnet or mainnet                          (default testnet)
  *   INTERVAL   seconds between passes with --loop          (default 60)
@@ -23,13 +23,18 @@ import { existsSync, readFileSync } from 'node:fs';
 
 const here = new URL('.', import.meta.url);
 const record = new URL('../deployments/testnet.json', here);
-const NOTES = process.env.NOTES ?? (existsSync(record) ? JSON.parse(readFileSync(record, 'utf8')).notes : undefined);
-if (!NOTES) throw new Error('set NOTES to the contract id (no stellar/deployments/testnet.json found)');
+const CONTRACTS = (process.env.NOTES ?? (existsSync(record) ? JSON.parse(readFileSync(record, 'utf8')).notes : ''))
+  .split(',')
+  .map((c) => c.trim())
+  .filter(Boolean);
+if (!CONTRACTS.length) throw new Error('set NOTES to the contract id (no stellar/deployments/testnet.json found)');
 const SOURCE = process.env.SOURCE ?? 'sn-issuer';
 const NETWORK = process.env.NETWORK ?? 'testnet';
 const loop = process.argv.includes('--loop');
 const fund = process.argv.includes('--fund');
 const topUp = process.argv.includes('--top-up');
+/** The contract the current pass works on. */
+let NOTES = CONTRACTS[0];
 const STATUS = ['open', 'live', 'redeemed', 'defaulted', 'cancelled', 'unwinding'];
 
 /** Run a contract function. `send` false simulates only (a read). Returns the printed result, parsed. */
@@ -103,7 +108,7 @@ function pass() {
   for (let id = 1; id <= count; id++) {
     const n = call('note', ['--id', String(id)], false);
     const t = n.terms;
-    const tag = `note ${id} (${STATUS[n.status]})`;
+    const tag = `${CONTRACTS.length > 1 ? `${NOTES.slice(0, 6)} ` : ''}note ${id} (${STATUS[n.status]})`;
     try {
       const owing = (n.status === 1 || n.status === 5) && n.pending;
       if (n.status === 0 && now >= t.strike_at + t.stall_after && n.sold > 0) {
@@ -141,10 +146,13 @@ function pass() {
 }
 
 for (;;) {
-  try {
-    pass();
-  } catch (e) {
-    console.log(`pass failed: ${why(e)}`);
+  for (const c of CONTRACTS) {
+    NOTES = c;
+    try {
+      pass();
+    } catch (e) {
+      console.log(`${c.slice(0, 6)}: pass failed: ${why(e)}`);
+    }
   }
   if (!loop) break;
   await new Promise((r) => setTimeout(r, Number(process.env.INTERVAL ?? 60) * 1000));
