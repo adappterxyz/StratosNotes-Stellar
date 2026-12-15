@@ -10,6 +10,7 @@ export function WizardHeader({
   setStep,
   chip,
   back,
+  backLabel = 'Issue',
   reached = step,
 }: {
   title: string;
@@ -19,6 +20,8 @@ export function WizardHeader({
   chip?: ReactNode;
   /** Where "Issue" in the breadcrumbs goes (keeps the chosen network). */
   back: string;
+  /** The breadcrumb's first label. */
+  backLabel?: string;
   /** The furthest step reached so far: any step up to it can be reopened. */
   reached?: number;
 }) {
@@ -26,7 +29,7 @@ export function WizardHeader({
     <>
       <div className="iw-top">
         <nav className="crumbs" aria-label="Breadcrumb">
-          <Link to={back}>Issue</Link>
+          <Link to={back}>{backLabel}</Link>
           <span aria-hidden="true">/</span>
           <span>{title}</span>
           <span aria-hidden="true">/</span>

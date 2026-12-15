@@ -64,7 +64,8 @@ export default function StellarIssue() {
         step={step}
         setStep={setStep}
         reached={reached}
-        back="/issue"
+        back="/stellar"
+        backLabel="Notes on Stellar"
         chip={<StellarChip />}
       />
       <div className={`iw-body ${step < 4 ? 'with-side' : ''}`}>
@@ -82,9 +83,9 @@ export default function StellarIssue() {
                 Back
               </button>
             ) : (
-              <Link className="btn" to="/issue" data-back-to-issue>
+              <Link className="btn" to="/stellar" data-back-to-issue>
                 <ArrowLeft className="i" />
-                Back to Issue
+                Back to notes
               </Link>
             )}
             {step < 4 && (

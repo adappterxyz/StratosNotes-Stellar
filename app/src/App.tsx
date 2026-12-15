@@ -10,6 +10,7 @@ import Workspace from './pages/Workspace';
 import Stellar from './pages/Stellar';
 import StellarIssue from './pages/StellarIssue';
 import StellarNote from './pages/StellarNote';
+import { StellarShell } from './components/stellar/Shell';
 import { useNarrow } from './lib/useNarrow';
 import AlertsPage, { AlertsConfirm, AlertsUnsubscribe } from './pages/Alerts';
 import FaucetButton, { TestnetTokens } from './components/FaucetButton';
@@ -118,6 +119,21 @@ export default function App() {
   useEffect(() => watchTables(), []);
   const networks = config.chains.map((c) => c.name).join(' · ');
   const workspace = pathname.startsWith('/issue/advanced');
+  // The Stellar pages are a standalone hackathon entry: their own frame, none of the main product's navigation.
+  if (pathname === '/stellar' || pathname.startsWith('/stellar/'))
+    return (
+      <ToastProvider>
+        <NewVersion />
+        <StellarShell brand={<Wordmark />}>
+          <Routes>
+            <Route path="/stellar" element={<Stellar />} />
+            <Route path="/stellar/issue" element={<StellarIssue />} />
+            <Route path="/stellar/note/:id" element={<StellarNote />} />
+            <Route path="*" element={<Navigate to="/stellar" replace />} />
+          </Routes>
+        </StellarShell>
+      </ToastProvider>
+    );
   return (
     <ToastProvider>
       <NewVersion />
@@ -131,10 +147,7 @@ export default function App() {
               <LayoutGrid className="i" />
               Marketplace
             </NavLink>
-            <NavLink
-              to="/issue"
-              className={({ isActive }) => (isActive || pathname.startsWith('/stellar/issue') ? 'active' : '')}
-            >
+            <NavLink to="/issue">
               <PenTool className="i" />
               Issue
             </NavLink>
@@ -169,9 +182,6 @@ export default function App() {
         <Route path="/note/:id" element={<OfferingPage />} />
         <Route path="/issue" element={<IssueWizard />} />
         <Route path="/issue/advanced" element={<Workspace />} />
-        <Route path="/stellar" element={<Stellar />} />
-        <Route path="/stellar/issue" element={<StellarIssue />} />
-        <Route path="/stellar/note/:id" element={<StellarNote />} />
         <Route path="/studio" element={<Navigate to="/issue" replace />} />
         <Route path="/portfolio" element={<Portfolio />} />
         <Route path="/alerts" element={<AlertsPage />} />
