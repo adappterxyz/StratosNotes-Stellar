@@ -153,7 +153,7 @@ Checked on 15 December 2026 in Circle's source, [`circlefin/solana-cctp-contract
 | `../app/src/pages/StellarIssue.tsx` | issuing on Stellar: the app's five steps (Basics, Terms, Schedule, Collateral, Review & issue) |
 | `../app/src/pages/Stellar.tsx`, `StellarNote.tsx` | the notes on the contract, and one note: buy from Stellar, Base or Solana, claims, collateral, the schedule |
 | `../app/src/stellar/` | reading and writing the contract, CCTP to Base and Solana, the terms and their mapping to the app's products |
-| `../landing/public/stellar/index.html` | a redirect to `/app/stellar`, where the pages now live |
+| `../web/worker.ts` | serves the app's Stellar pages at notes.markets/stellar; `/app/stellar` and the old page's `?note=N` links redirect there |
 
 ## How to run
 

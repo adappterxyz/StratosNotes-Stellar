@@ -242,6 +242,17 @@ export default {
       if (env.DB && env.API_MODE !== 'proxy') return edgeApp(env).fetch(req);
       return proxy(req, env, url);
     }
+    // The Stellar Hacks entry lives at /stellar (the app's Stellar pages, routed from the root: main.tsx). /app/stellar
+    // and the old one-file page's ?note=N links redirect there.
+    if (url.pathname === '/app/stellar' || url.pathname.startsWith('/app/stellar/'))
+      return Response.redirect(`${url.origin}${url.pathname.slice(4)}${url.search}`, 301);
+    if (url.pathname === '/stellar' || url.pathname.startsWith('/stellar/')) {
+      const note = url.searchParams.get('note');
+      if ((url.pathname === '/stellar' || url.pathname === '/stellar/') && note && /^\d+$/.test(note))
+        return Response.redirect(`${url.origin}/stellar/note/${note}`, 301);
+      if (url.pathname === '/stellar/') return Response.redirect(`${url.origin}/stellar`, 301);
+      return env.ASSETS.fetch(new Request(`${url.origin}/app/`, req));
+    }
     if (url.pathname === '/app') return Response.redirect(`${url.origin}/app/`, 301);
     if (url.pathname.startsWith('/app/')) {
       // A file (assets, logos) is served as is; anything else is a client-side route (/app/note/…, /app/issue)

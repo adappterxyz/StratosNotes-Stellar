@@ -13,7 +13,7 @@ The rules count only work done in the submission period, 14 December 2026 16:00 
   `git log pre-stellar-hacks..HEAD` or `git diff pre-stellar-hacks..HEAD`.
 
 The entry is in [`stellar/`](../../stellar/README.md) (the contract, its tests and scripts) and
-the app's Stellar pages (`app/src/pages/Stellar*.tsx`, `app/src/stellar/`, at `/app/stellar`). It connects Reflector's price feeds with Circle CCTP: a note on Stellar
+the app's Stellar pages (`app/src/pages/Stellar*.tsx`, `app/src/stellar/`, at [notes.markets/stellar](https://notes.markets/stellar)). It connects Reflector's price feeds with Circle CCTP: a note on Stellar
 that investors on Base and on Solana can buy and be paid from, each on their own chain.
 
 ## What a submission needs
@@ -41,13 +41,13 @@ fit 25, code quality 20.
 
 Recorded against the live testnet contract `CDQG2L4XOFILIFCJG6PJE6B23PR2XADLN6TSTBFOFGOFIFTRQZN246U3` (v5: v4 plus
 physical settlement; v4 `CAIIR3KICS2DPESJYX3Y465X6BUBPYBNSCKAISXI2Z3OUZR6ZHDY3XGV` is the "Earlier (v4)" switch) with the
-app's Stellar pages (`/app/stellar`, from the app's dev server or its hosted address), Freighter on Testnet, Phantom (or Solflare)
+app's Stellar pages (`/stellar`, from the app's dev server or its hosted address), Freighter on Testnet, Phantom (or Solflare)
 on Devnet with Circle faucet USDC, and a Base Sepolia wallet. Notes 3 and 5 below are on the earlier contract (v3,
-the "Earlier (v3)" switch on `/app/stellar`), which keeps running.
+the "Earlier (v3)" switch on `/stellar`), which keeps running.
 
 | Time | On screen | Said |
 |---|---|---|
-| 0:00 | `/app/stellar`: the notes as cards, then v4 note 2's page with its Stellar / Base / Solana buy switch | "A structured note that lives on Stellar: one Soroban contract issues it, sells it for USDC, prices it with Reflector and pays it. Investors on Base and on Solana buy it and are paid on their own chain through Circle's CCTP." |
+| 0:00 | `/stellar`: the notes as cards, then v4 note 2's page with its Stellar / Base / Solana buy switch | "A structured note that lives on Stellar: one Soroban contract issues it, sells it for USDC, prices it with Reflector and pays it. Investors on Base and on Solana buy it and are paid on their own chain through Circle's CCTP." |
 | 0:12 | "Issue a note" in the Stellar pages' own bar. Step 1, Basics: Income while it holds, BTC from Reflector; below the money-back line, pick **The asset itself** (its hint: BTC on Stellar, to each holder's own account or the Stellar account a Base or Solana buyer named) | "Issuing on Stellar is the same five steps as every network in the app. The underlying is any Reflector feed. Below the money-back line it can pay cash, or the asset itself: the underlying's token on Stellar, to every holder, whether they bought on Stellar or from another chain." |
 | 0:22 | Step 2, Terms (coupon, coupon line, early repayment, money-back line); step 3, Schedule (unit, units, book close, checks on Reflector's 5-minute grid) | "The terms and the schedule, with the preview investors will see beside them." |
 | 0:32 | Step 4, Collateral: XLM's live Reflector price, the XLM filled in for 150% cover, the 120% margin call line, and the delivery reserve the note will need | "The XLM it locks is valued with Reflector's XLM price after a haircut: the page fills in how much covers the whole book at 150%. For physical settlement the issuer also keeps a reserve of the token: the final payment only counts with it." |

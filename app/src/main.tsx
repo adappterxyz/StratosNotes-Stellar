@@ -8,6 +8,15 @@ import { api, type AppConfig } from './lib/api';
 import { ChainsProvider, prepareConfig } from './lib/chains';
 import { setTestWallet } from './components/RoleSwitch';
 
+/**
+ * Where the router's paths start. The app is served under /app, except the Stellar Hacks entry, which the Worker
+ * serves at /stellar (the same build): there the routes (/stellar, /stellar/issue, /stellar/note/:id) start at the root.
+ */
+const routerBase = () =>
+  /^\/stellar(\/|$)/.test(window.location.pathname)
+    ? undefined
+    : import.meta.env.BASE_URL.replace(/\/$/, '') || undefined;
+
 const root = createRoot(document.getElementById('root')!);
 
 async function boot() {
@@ -47,7 +56,7 @@ async function boot() {
   root.render(
     <StrictMode>
       <ChainsProvider config={config}>
-        <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, '') || undefined}>
+        <BrowserRouter basename={routerBase()}>
           <App />
         </BrowserRouter>
       </ChainsProvider>
