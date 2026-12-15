@@ -111,6 +111,7 @@ fn terms(w: &World) -> Terms {
         initial_bps: 15_000,
         maintenance_bps: 12_000,
         stall_after: 3_600,
+        delivery: None,
     }
 }
 
@@ -546,4 +547,121 @@ fn a_strike_with_no_price_for_long_cancels_the_note_and_refunds_holders() {
     assert_eq!(w.notes.claim(&id, &w.alice), (300 * USDC, 0));
     assert_eq!(w.cash.balance(&w.alice), 1_000 * USDC);
     assert_eq!(code(w.notes.try_take_proceeds(&id)), err(Error::WrongStatus));
+}
+
+// ---- Physical settlement -------------------------------------------------------------------------------------
+
+/// A physically settled note on `aaa`, the asset code every test asset contract has (the contract checks that
+/// the delivery token's code is the underlying's): 10 USDC a unit, so `unit_price / strike` is 10 tokens at a
+/// strike of 1.0. Alice 30 units, Bob 10, strike fixed at 1.0. The issuer holds 1,000 tokens.
+fn physical<'a>(w: &World<'a>) -> (u32, TokenClient<'a>) {
+    let admin = Address::generate(&w.env);
+    let token = w.env.register_stellar_asset_contract_v2(admin).address();
+    StellarAssetClient::new(&w.env, &token).mint(&w.issuer, &(1_000 * XLM));
+    let mut t = terms(w);
+    t.underlying = symbol_short!("aaa");
+    t.delivery = Some(token.clone());
+    let id = w.notes.issue(&t);
+    w.notes.subscribe(&id, &w.alice, &30);
+    w.notes.subscribe(&id, &w.bob, &10);
+    at(w, T0 + 600, PX);
+    w.notes.fix_strike(&id);
+    (id, TokenClient::new(&w.env, &token))
+}
+
+/// Run the three checks at `price` (below the coupon barrier and the early call: nothing until maturity).
+fn to_maturity(w: &World, id: u32, price: i128) {
+    for t in [T0 + 1200, T0 + 1800, T0 + 2400] {
+        at(w, t, price);
+        w.notes.observe(&id);
+    }
+}
+
+#[test]
+fn the_delivery_token_must_be_the_underlyings() {
+    let w = world();
+    let token = w.env.register_stellar_asset_contract_v2(Address::generate(&w.env)).address();
+    let mut t = terms(&w);
+    t.delivery = Some(token); // code `aaa`, underlying BTC
+    assert_eq!(code(w.notes.try_issue(&t)), err(Error::BadTerms));
+    t.delivery = Some(t.cash.clone());
+    t.underlying = symbol_short!("aaa");
+    assert_eq!(code(w.notes.try_issue(&t)), err(Error::BadTerms));
+    // A cash note has no reserve.
+    let id = w.notes.issue(&terms(&w));
+    assert_eq!(code(w.notes.try_deposit_reserve(&id, &w.issuer, &1)), err(Error::CashSettled));
+}
+
+#[test]
+fn below_the_barrier_holders_get_the_token_from_the_reserve() {
+    let w = world();
+    let (id, token) = physical(&w);
+    assert_eq!(w.notes.delivery_need(&id), (10 * XLM, 400 * XLM));
+    w.notes.deposit_reserve(&id, &w.issuer, &(450 * XLM));
+    to_maturity(&w, id, PX / 2); // 50%: under the 60% barrier
+    let n = w.notes.note(&id);
+    assert_eq!((n.due_per_unit, n.deliver_due, n.pending), (0, 10 * XLM, true));
+    let issuer_before = token.balance(&w.issuer);
+    w.notes.fund(&id, &w.issuer);
+    let n = w.notes.note(&id);
+    assert_eq!((n.status, n.delivered_per_unit, n.reserve), (REDEEMED, 10 * XLM, 0));
+    // The 50 left over went back with the collateral.
+    assert_eq!(token.balance(&w.issuer), issuer_before + 50 * XLM);
+    assert_eq!(w.notes.deliverable(&id, &Holder::Stellar(w.alice.clone())), 300 * XLM);
+    assert_eq!(w.notes.claim(&id, &w.alice), (0, 0));
+    assert_eq!(token.balance(&w.alice), 300 * XLM);
+    w.notes.claim(&id, &w.bob);
+    assert_eq!(token.balance(&w.bob), 100 * XLM);
+    assert_eq!(code(w.notes.try_claim(&id, &w.alice)), err(Error::NothingToClaim));
+    assert_eq!(token.balance(&w.notes.address), 0);
+}
+
+#[test]
+fn a_short_reserve_is_made_up_by_the_payer() {
+    let w = world();
+    let (id, token) = physical(&w);
+    w.notes.deposit_reserve(&id, &w.issuer, &(100 * XLM));
+    to_maturity(&w, id, PX / 2);
+    let before = token.balance(&w.issuer);
+    w.notes.fund(&id, &w.issuer);
+    assert_eq!(token.balance(&w.issuer), before - 300 * XLM);
+    assert_eq!(token.balance(&w.notes.address), 400 * XLM);
+}
+
+#[test]
+fn an_unfunded_delivery_defaults_and_holders_share_the_reserve_and_collateral() {
+    let w = world();
+    let (id, token) = physical(&w);
+    w.notes.deposit_reserve(&id, &w.issuer, &(200 * XLM));
+    to_maturity(&w, id, PX / 2);
+    w.env.ledger().set_timestamp(T0 + 2400 + 301);
+    w.notes.default(&id);
+    let n = w.notes.note(&id);
+    assert_eq!((n.status, n.delivered_per_unit, n.reserve), (DEFAULTED, 5 * XLM, 0));
+    // Alice: 30 of 40 units of the 5,000 XLM collateral, the 400 USDC proceeds and the 200-token reserve.
+    assert_eq!(w.notes.claim(&id, &w.alice), (300 * USDC, 3_750 * XLM));
+    assert_eq!(token.balance(&w.alice), 150 * XLM);
+}
+
+#[test]
+fn at_or_above_the_barrier_a_physical_note_pays_cash_and_returns_the_reserve() {
+    let w = world();
+    let (id, token) = physical(&w);
+    w.notes.deposit_reserve(&id, &w.issuer, &(400 * XLM));
+    to_maturity(&w, id, PX * 65 / 100);
+    let n = w.notes.note(&id);
+    assert_eq!((n.due_per_unit, n.deliver_due), (10 * USDC, 0));
+    w.notes.fund(&id, &w.issuer);
+    assert_eq!(token.balance(&w.issuer), 1_000 * XLM);
+    assert_eq!(w.notes.claim(&id, &w.alice), (300 * USDC, 0));
+    assert_eq!(token.balance(&w.alice), 0);
+}
+
+#[test]
+fn the_reserve_cannot_be_added_after_the_note_ends() {
+    let w = world();
+    let (id, _) = physical(&w);
+    to_maturity(&w, id, PX * 65 / 100);
+    w.notes.fund(&id, &w.issuer);
+    assert_eq!(code(w.notes.try_deposit_reserve(&id, &w.issuer, &XLM)), err(Error::WrongStatus));
 }

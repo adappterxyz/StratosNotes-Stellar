@@ -34,6 +34,15 @@
 //! and not to a wallet, and a token account cannot be derived from the wallet here. The investor names it in the
 //! hook of the burn they sign; until one is known the holder's USDC buys nothing and stays held for them.
 //!
+//! Physical settlement (`terms.delivery`): below the protection barrier at maturity a holder gets the underlying's
+//! token instead of the cut principal: `unit_price / strike` of it per unit, the amount the principal bought at the
+//! starting price (worth `unit_price x final / strike`, what the cash note would pay). The issuer, or anyone, deposits
+//! it ahead in a delivery reserve (`deposit_reserve`); the final payment counts as funded only with the cash due AND
+//! the tokens due, so a short reserve is made up by the payer at `fund` or the note defaults as for missed cash.
+//! What is left of the reserve goes back to the issuer when the note ends; after a default it is the holders', unit
+//! for unit, like the collateral. Coupons and redemptions at or above the barrier stay in cash. Holders on other
+//! chains get the tokens at the Stellar account their hook named (the one for collateral).
+//!
 //! Nobody has special rights: there is no owner, no upgrade and no pause. The check functions are open to anyone,
 //! so a note does not depend on its issuer or on notes.markets to move forward.
 #![no_std]
@@ -127,6 +136,9 @@ pub struct Terms {
     pub maintenance_bps: u32,
     /// Seconds a check may wait for its price before anyone can unwind the note.
     pub stall_after: u64,
+    /// Physical settlement: the underlying's token on Stellar, delivered below the protection barrier at maturity.
+    /// None: the note settles in cash.
+    pub delivery: Option<Address>,
 }
 
 #[contracttype]
@@ -155,6 +167,12 @@ pub struct Note {
     pub last_price_time: u64,
     /// An open margin call must be covered by this time (0: none open).
     pub call_by: u64,
+    /// Delivery tokens per unit the pending payment owes (physical settlement below the barrier at maturity).
+    pub deliver_due: i128,
+    /// Delivery tokens per unit paid out: delivered at maturity, or the reserve's share after a default.
+    pub delivered_per_unit: i128,
+    /// Delivery tokens deposited and not yet delivered.
+    pub reserve: i128,
 }
 
 /// The collateral against the principal, in cash: what it counts for after the haircut, and what the two
@@ -188,8 +206,10 @@ pub struct Position {
     pub collateral_claimed: bool,
     /// Cash owed from earlier claims that could not be paid out (below what CCTP carries).
     pub carry: i128,
-    /// A remote holder's Stellar account for collateral (the last one they named).
+    /// A remote holder's Stellar account for collateral and delivered tokens (the last one they named).
     pub collateral_to: Option<Address>,
+    /// Whether the holder took their delivered tokens.
+    pub delivery_claimed: bool,
 }
 
 /// Circle's CCTP contracts on this network, and the USDC they move. Set once, at deployment.
@@ -255,6 +275,8 @@ pub enum Error {
     NotStalled = 23,
     /// A Solana holder has not named the USDC account to pay: see `set_payout`.
     NoPayoutAccount = 24,
+    /// The note settles in cash: it has no delivery reserve.
+    CashSettled = 25,
 }
 
 #[contractevent(topics = ["issued"], data_format = "map")]
@@ -296,6 +318,19 @@ pub struct Funded {
     pub from_proceeds: i128,
     pub from_payer: i128,
     pub status: u32,
+    /// Delivery tokens paid out (physical settlement): from the reserve, and from the payer.
+    pub delivered_from_reserve: i128,
+    pub delivered_from_payer: i128,
+}
+
+/// Delivery tokens added to a note's reserve, and the reserve now.
+#[contractevent(topics = ["reserve"], data_format = "map")]
+pub struct ReserveAdded {
+    #[topic]
+    pub id: u32,
+    pub from: Address,
+    pub amount: i128,
+    pub held: i128,
 }
 
 #[contractevent(topics = ["defaulted"], data_format = "map")]
@@ -351,6 +386,7 @@ pub struct Claimed {
     pub holder: Address,
     pub cash: i128,
     pub collateral: i128,
+    pub delivered: i128,
 }
 
 /// Units bought from another chain: `from` burned `received` USDC on `domain` (CCTP message `nonce`).
@@ -375,6 +411,7 @@ pub struct ClaimedRemote {
     pub holder: BytesN<32>,
     pub cash: i128,
     pub collateral: i128,
+    pub delivered: i128,
 }
 
 /// A Solana holder's USDC account for payouts, named in a burn or by a signed message.
@@ -423,6 +460,7 @@ fn position(env: &Env, id: u32, holder: &Holder) -> Position {
         collateral_claimed: false,
         carry: 0,
         collateral_to: None,
+        delivery_claimed: false,
     })
 }
 
@@ -521,6 +559,11 @@ fn declare_default(env: &Env, id: u32, note: &mut Note, reason: u32) {
     let per_unit = note.proceeds / note.sold as i128;
     note.paid_per_unit += per_unit;
     note.proceeds -= per_unit * note.sold as i128;
+    // The delivery reserve is the holders' too, unit for unit (what does not divide stays in the contract).
+    let reserve_per_unit = note.reserve / note.sold as i128;
+    note.delivered_per_unit += reserve_per_unit;
+    note.reserve -= reserve_per_unit * note.sold as i128;
+    note.deliver_due = 0;
     note.pending = false;
     note.due_per_unit = 0;
     note.call_by = 0;
@@ -538,6 +581,56 @@ fn owed(note: &Note, p: &Position) -> (i128, i128) {
         0
     };
     (cash, collateral)
+}
+
+/// Delivery tokens a holder can claim now.
+fn deliverable_to(note: &Note, p: &Position) -> i128 {
+    if p.delivery_claimed {
+        0
+    } else {
+        note.delivered_per_unit * p.units as i128
+    }
+}
+
+/// Whether `token` is the underlying's own token on Stellar: the same asset code (a classic asset's contract
+/// answers `symbol()` with its code), XLM's native contract for XLM, or Circle's stablecoin for its currency
+/// (EURC for EUR).
+fn delivers_underlying(env: &Env, token: &Address, underlying: &Symbol) -> bool {
+    let code = token::Client::new(env, token).symbol();
+    let n = code.len() as usize;
+    if n == 0 || n > 12 {
+        return false;
+    }
+    let mut buf = [0u8; 12];
+    code.copy_into_slice(&mut buf[..n]);
+    let sym = |bytes: &[u8]| match core::str::from_utf8(bytes) {
+        Ok(s) if s.bytes().all(|c| c.is_ascii_alphanumeric()) => Some(Symbol::new(env, s)),
+        _ => None,
+    };
+    if &buf[..n] == b"native" {
+        return *underlying == Symbol::new(env, "XLM");
+    }
+    sym(&buf[..n]).as_ref() == Some(underlying)
+        || (n > 1 && buf[n - 1] == b'C' && sym(&buf[..n - 1]).as_ref() == Some(underlying))
+}
+
+/// Delivery tokens per unit for physical settlement: what `unit_price` bought at the starting price,
+/// unit_price / strike, in the delivery token's units (rounded down).
+fn delivery_per_unit(env: &Env, terms: &Terms, delivery: &Address, strike: i128) -> i128 {
+    let od = OracleClient::new(env, &terms.oracle).decimals();
+    let cd = token::Client::new(env, &terms.cash).decimals();
+    let td = token::Client::new(env, delivery).decimals();
+    terms.unit_price * pow10(od) * pow10(td) / pow10(cd) / strike
+}
+
+/// Return what is left of the delivery reserve to the issuer (the note ended without a default).
+fn return_reserve(env: &Env, note: &mut Note) {
+    if let Some(d) = &note.terms.delivery {
+        if note.reserve > 0 {
+            token::Client::new(env, d).transfer(&env.current_contract_address(), &note.terms.issuer, &note.reserve);
+            note.reserve = 0;
+        }
+    }
 }
 
 /// Add `units` to a holder's position. Units are only sold before the strike, so before the note has paid anything.
@@ -634,6 +727,9 @@ impl Notes {
             ok = ok && t > before;
             before = t;
         }
+        if let Some(d) = &terms.delivery {
+            ok = ok && *d != terms.cash && delivers_underlying(&env, d, &terms.underlying);
+        }
         if !ok {
             panic_with_error!(&env, Error::BadTerms);
         }
@@ -677,6 +773,9 @@ impl Notes {
             last_price: 0,
             last_price_time: 0,
             call_by: 0,
+            deliver_due: 0,
+            delivered_per_unit: 0,
+            reserve: 0,
         };
         save(&env, id, &note);
         id
@@ -719,6 +818,7 @@ impl Notes {
                 &note.terms.issuer,
                 &note.terms.collateral_amount,
             );
+            return_reserve(&env, &mut note);
             save(&env, id, &note);
             return;
         }
@@ -753,8 +853,17 @@ impl Notes {
         let level = p.price * BPS / note.strike;
         let last = note.next + 1 == t.observations.len();
         let coupon = if level >= t.coupon_barrier_bps as i128 { t.coupon } else { 0 };
+        let mut deliver = 0;
         let (principal, redeems) = if last {
-            let back = if level >= t.barrier_bps as i128 { t.unit_price } else { t.unit_price * level / BPS };
+            let back = if level >= t.barrier_bps as i128 {
+                t.unit_price
+            } else if let Some(d) = &t.delivery {
+                // Physical settlement: the token, unit_price / strike of it, instead of the cut principal.
+                deliver = delivery_per_unit(&env, t, d, note.strike);
+                0
+            } else {
+                t.unit_price * level / BPS
+            };
             (back, true)
         } else if level >= t.autocall_bps as i128 {
             (t.unit_price, true)
@@ -769,6 +878,7 @@ impl Notes {
             note.next += 1;
         } else {
             note.due_per_unit = due;
+            note.deliver_due = deliver;
             note.due_final = redeems;
             note.due_by = now + t.grace;
             note.pending = true;
@@ -794,6 +904,18 @@ impl Notes {
         if from_payer > 0 {
             token::Client::new(&env, &note.terms.cash).transfer(&payer, &env.current_contract_address(), &from_payer);
         }
+        // Physical settlement: the tokens due come from the reserve first, the rest from the payer.
+        let deliver_total = note.deliver_due * note.sold as i128;
+        let from_reserve = if note.reserve < deliver_total { note.reserve } else { deliver_total };
+        let delivered_from_payer = deliver_total - from_reserve;
+        if delivered_from_payer > 0 {
+            if let Some(d) = &note.terms.delivery {
+                token::Client::new(&env, d).transfer(&payer, &env.current_contract_address(), &delivered_from_payer);
+            }
+        }
+        note.reserve -= from_reserve;
+        note.delivered_per_unit += note.deliver_due;
+        note.deliver_due = 0;
         note.proceeds -= from_proceeds;
         note.paid_per_unit += note.due_per_unit;
         note.due_per_unit = 0;
@@ -806,11 +928,20 @@ impl Notes {
                 &note.terms.issuer,
                 &note.terms.collateral_amount,
             );
+            return_reserve(&env, &mut note);
         } else {
             note.next += 1;
         }
         save(&env, id, &note);
-        Funded { id, from_proceeds, from_payer, status: note.status }.publish(&env);
+        Funded {
+            id,
+            from_proceeds,
+            from_payer,
+            status: note.status,
+            delivered_from_reserve: from_reserve,
+            delivered_from_payer,
+        }
+        .publish(&env);
     }
 
     /// Anyone, once a payment is past its grace period, or a margin call is past its grace period with the
@@ -897,6 +1028,41 @@ impl Notes {
         save(&env, id, &note);
     }
 
+    /// Add delivery tokens to a physically settled note's reserve (`from` signs and pays), while it is open, live
+    /// or unwinding. The reserve cannot be taken back during the note's life: what is left goes back to the issuer
+    /// when the note ends, and to the holders after a default.
+    pub fn deposit_reserve(env: Env, id: u32, from: Address, amount: i128) {
+        from.require_auth();
+        let mut note = load(&env, id);
+        let d = match &note.terms.delivery {
+            Some(d) => d.clone(),
+            None => panic_with_error!(&env, Error::CashSettled),
+        };
+        if note.status != OPEN && note.status != LIVE && note.status != UNWINDING {
+            panic_with_error!(&env, Error::WrongStatus);
+        }
+        if amount <= 0 {
+            panic_with_error!(&env, Error::BadAmount);
+        }
+        token::Client::new(&env, &d).transfer(&from, &env.current_contract_address(), &amount);
+        note.reserve += amount;
+        save(&env, id, &note);
+        ReserveAdded { id, from, amount, held: note.reserve }.publish(&env);
+    }
+
+    /// The delivery tokens the final payment would need if the note ended below the barrier: per unit
+    /// (unit_price / strike) and for the units sold. Zero for a cash note, and before the strike is fixed.
+    pub fn delivery_need(env: Env, id: u32) -> (i128, i128) {
+        let note = load(&env, id);
+        match &note.terms.delivery {
+            Some(d) if note.strike > 0 => {
+                let per = delivery_per_unit(&env, &note.terms, d, note.strike);
+                (per, per * note.sold as i128)
+            }
+            _ => (0, 0),
+        }
+    }
+
     /// The issuer takes back collateral above the initial level, while the note is open or live, with no margin
     /// call open and no payment waiting.
     pub fn withdraw_collateral(env: Env, id: u32, amount: i128) {
@@ -952,6 +1118,7 @@ impl Notes {
                 &note.terms.issuer,
                 &note.terms.collateral_amount,
             );
+            return_reserve(&env, &mut note);
             save(&env, id, &note);
             Unwound { id, check: 0, due_per_unit: note.terms.unit_price, due_by: now }.publish(&env);
             return;
@@ -983,12 +1150,17 @@ impl Notes {
         let key = Holder::Stellar(holder.clone());
         let mut p = position(&env, id, &key);
         let (cash, collateral) = owed(&note, &p);
-        if cash == 0 && collateral == 0 {
+        let delivered = deliverable_to(&note, &p);
+        if cash == 0 && collateral == 0 && delivered == 0 {
             panic_with_error!(&env, Error::NothingToClaim);
         }
         p.seen = note.paid_per_unit;
+        p.carry = 0;
         if note.status == DEFAULTED {
             p.collateral_claimed = true;
+        }
+        if delivered > 0 {
+            p.delivery_claimed = true;
         }
         save_position(&env, id, &key, &p);
         let me = env.current_contract_address();
@@ -998,7 +1170,12 @@ impl Notes {
         if collateral > 0 {
             token::Client::new(&env, &note.terms.collateral).transfer(&me, &holder, &collateral);
         }
-        Claimed { id, holder, cash, collateral }.publish(&env);
+        if delivered > 0 {
+            if let Some(d) = &note.terms.delivery {
+                token::Client::new(&env, d).transfer(&me, &holder, &delivered);
+            }
+        }
+        Claimed { id, holder, cash, collateral, delivered }.publish(&env);
         (cash, collateral)
     }
 
@@ -1050,6 +1227,11 @@ impl Notes {
     /// What `holder` can claim from note `id` now: (cash, collateral).
     pub fn claimable(env: Env, id: u32, holder: Holder) -> (i128, i128) {
         owed(&load(&env, id), &position(&env, id, &holder))
+    }
+
+    /// Delivery tokens `holder` can claim from note `id` now (physical settlement, or the reserve after a default).
+    pub fn deliverable(env: Env, id: u32, holder: Holder) -> i128 {
+        deliverable_to(&load(&env, id), &position(&env, id, &holder))
     }
 
     pub fn cctp(env: Env) -> Option<CctpConfig> {
@@ -1166,9 +1348,10 @@ impl Notes {
         let key = Holder::Remote(domain, holder.clone());
         let mut p = position(&env, id, &key);
         let (owed_cash, collateral) = owed(&note, &p);
+        let delivered = deliverable_to(&note, &p);
         // CCTP carries USDC to 6 decimals: what is below that is carried to the holder's next claim.
         let cash = owed_cash - owed_cash % cctp::DECIMALS_FACTOR;
-        if cash == 0 && collateral == 0 {
+        if cash == 0 && collateral == 0 && delivered == 0 {
             panic_with_error!(&env, Error::NothingToClaim);
         }
         let recipient = if cash > 0 { mint_recipient(&env, domain, &holder) } else { holder.clone() };
@@ -1176,6 +1359,9 @@ impl Notes {
         p.carry = owed_cash - cash;
         if note.status == DEFAULTED {
             p.collateral_claimed = true;
+        }
+        if delivered > 0 {
+            p.delivery_claimed = true;
         }
         let to = p.collateral_to.clone();
         save_position(&env, id, &key, &p);
@@ -1192,7 +1378,16 @@ impl Notes {
                 None => panic_with_error!(&env, Error::NothingToClaim),
             }
         }
-        ClaimedRemote { id, domain, holder, cash, collateral }.publish(&env);
+        if delivered > 0 {
+            // Delivered tokens stay on Stellar: to the account the holder's hook named, as for collateral.
+            match (&note.terms.delivery, &p.collateral_to) {
+                (Some(d), Some(to)) => {
+                    token::Client::new(&env, d).transfer(&env.current_contract_address(), to, &delivered)
+                }
+                _ => panic_with_error!(&env, Error::NothingToClaim),
+            }
+        }
+        ClaimedRemote { id, domain, holder, cash, collateral, delivered }.publish(&env);
         (cash, collateral)
     }
 

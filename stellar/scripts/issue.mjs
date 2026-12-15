@@ -21,6 +21,9 @@
  *              call can open (default 12000)
  *   STALL      seconds a check may wait for its price before the note can be unwound (default 86400)
  *   AUTOCALL   early-redemption level, bps of the start price (default 20000: in effect none)
+ *   BARRIER    money-back line, bps of the start price (default 6000); COUPON_BARRIER the coupon line (default 7000)
+ *   SETTLE     cash (default) or physical: below the money-back line at maturity holders get the underlying's token on
+ *              Stellar (deployments/testnet.json `delivery`: native XLM, Circle's EURC, or a notes.markets stand-in)
  *   NOTES      the contract (default: stellar/deployments/testnet.json)
  */
 import { execFileSync } from 'node:child_process';
@@ -48,9 +51,9 @@ const terms = {
   strike_at: strikeAt,
   observations: Array.from({ length: Number(env('CHECKS', 2)) }, (_, i) => strikeAt + gap * (i + 1)),
   coupon: stroops(env('COUPON', 0.005)),
-  coupon_barrier_bps: 7000,
+  coupon_barrier_bps: Number(env('COUPON_BARRIER', 7000)),
   autocall_bps: Number(env('AUTOCALL', 20000)),
-  barrier_bps: 6000,
+  barrier_bps: Number(env('BARRIER', 6000)),
   grace: Number(env('GRACE', 900)),
   collateral_oracle: id_(d.oracle),
   collateral_asset: 'XLM',
@@ -58,7 +61,13 @@ const terms = {
   initial_bps: Number(env('INITIAL', 15000)),
   maintenance_bps: Number(env('MAINTENANCE', 12000)),
   stall_after: Number(env('STALL', 86400)),
+  delivery: null,
 };
+if (env('SETTLE', 'cash') === 'physical') {
+  const t = d.delivery?.tokens?.[terms.underlying];
+  if (!t) throw new Error(`no token on Stellar delivers ${terms.underlying}: settle in cash`);
+  terms.delivery = t.contract;
+}
 const id = stellar('contract', 'invoke', '--id', env('NOTES', d.notes), '--network', 'testnet', '--source', source, '--',
   'issue', '--terms', JSON.stringify(terms));
 console.log(`note ${id.split('\n').pop()} issued: book open until ${new Date(strikeAt * 1000).toISOString()}, checks every ${gap} s after`);

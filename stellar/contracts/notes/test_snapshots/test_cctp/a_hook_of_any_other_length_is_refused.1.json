@@ -192,6 +192,12 @@
                     },
                     {
                       "key": {
+                        "symbol": "delivery"
+                      },
+                      "val": "void"
+                    },
+                    {
+                      "key": {
                         "symbol": "grace"
                       },
                       "val": {
@@ -625,6 +631,22 @@
                   },
                   {
                     "key": {
+                      "symbol": "deliver_due"
+                    },
+                    "val": {
+                      "i128": "0"
+                    }
+                  },
+                  {
+                    "key": {
+                      "symbol": "delivered_per_unit"
+                    },
+                    "val": {
+                      "i128": "0"
+                    }
+                  },
+                  {
+                    "key": {
                       "symbol": "due_by"
                     },
                     "val": {
@@ -690,6 +712,14 @@
                   {
                     "key": {
                       "symbol": "proceeds"
+                    },
+                    "val": {
+                      "i128": "0"
+                    }
+                  },
+                  {
+                    "key": {
+                      "symbol": "reserve"
                     },
                     "val": {
                       "i128": "0"
@@ -812,6 +842,12 @@
                           "val": {
                             "u32": 7000
                           }
+                        },
+                        {
+                          "key": {
+                            "symbol": "delivery"
+                          },
+                          "val": "void"
                         },
                         {
                           "key": {

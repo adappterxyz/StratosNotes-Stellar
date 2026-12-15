@@ -9,7 +9,9 @@
  * (only when --fund is given: that is the issuer's money), and declare a default once a payment is past its grace
  * period. It values the collateral on every pass: a margin call when it is under the maintenance level, a top-up
  * (only with --top-up: the issuer's XLM), a default when a call is past its time. A strike or check left without a
- * price for the note's `stall_after` is unwound. Everything but funding and topping up is open to anyone: the
+ * price for the note's `stall_after` is unwound. With --fund it also keeps a physically settled note's delivery reserve at
+ * what delivery below the money-back line would take (unit_price / strike of the underlying's token a unit, for the
+ * units sold), from SOURCE's own tokens. Everything but funding and topping up is open to anyone: the
  * runner needs no right over the notes, only an account that pays the transaction fees.
  *
  * It drives the Stellar CLI (`stellar`, on PATH), which holds the keys. Environment:
@@ -63,7 +65,7 @@ function observe(id, n, tag) {
   const after = call('note', ['--id', String(id)], false);
   console.log(
     `${tag}: check ${n.next + 1} at ${after.last_price} (strike ${after.strike}): ` +
-      (after.pending ? `${after.due_per_unit} a unit due by ${new Date(after.due_by * 1000).toISOString()}${after.due_final ? ', redeems the note' : ''}` : 'nothing due'),
+      (after.pending ? `${after.due_per_unit} a unit${after.deliver_due ? ` and ${after.deliver_due} of the token delivered` : ''} due by ${new Date(after.due_by * 1000).toISOString()}${after.due_final ? ', redeems the note' : ''}` : 'nothing due'),
   );
 }
 
@@ -100,6 +102,17 @@ function margin(id, tag, now) {
     call('default', ['--id', String(id)]);
     console.log(`${tag}: margin call not covered in time: defaulted`);
   }
+}
+
+/** --fund: keep a physical note's delivery reserve at what delivery would take (the issuer's tokens). */
+function reserve(id, tag) {
+  const n = call('note', ['--id', String(id)], false);
+  if (n.status !== 1 || !n.terms.delivery || n.reserve === undefined) return;
+  const [, need] = call('delivery_need', ['--id', String(id)], false);
+  const short = BigInt(need) - BigInt(n.reserve);
+  if (short <= 0n) return;
+  call('deposit_reserve', ['--id', String(id), '--from', SOURCE, '--amount', String(short)]);
+  console.log(`${tag}: delivery reserve topped up by ${short} to ${need}`);
 }
 
 function pass() {
@@ -139,6 +152,7 @@ function pass() {
         console.log(`${tag}: payment not funded in time: defaulted`);
       }
       if (n.status === 1) margin(id, tag, now);
+      if (fund && n.status <= 1) reserve(id, tag);
     } catch (e) {
       console.log(`${tag}: waits (${why(e)})`);
     }

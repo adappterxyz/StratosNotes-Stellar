@@ -1,8 +1,8 @@
 {
   "network": "testnet",
-  "notes": "CAIIR3KICS2DPESJYX3Y465X6BUBPYBNSCKAISXI2Z3OUZR6ZHDY3XGV",
-  "deployTx": "95c2a801c4bc138ddeb20ae03ca4641a913b76de727e940f6b6098b4b9f1c87b",
-  "version": 4,
+  "notes": "CDQG2L4XOFILIFCJG6PJE6B23PR2XADLN6TSTBFOFGOFIFTRQZN246U3",
+  "deployTx": "65a603fe93ce28a8444ff9bc67a63983b9c86e16dc4969a6224a52ea0e64d6b8",
+  "version": 5,
   "cash": {
     "symbol": "USDC",
     "decimals": 7,
@@ -38,6 +38,11 @@
     ],
     "checked": "2026-12-15: EUR moves; XAU unchanged for 12 h on testnet"
   },
+  "notesV4": {
+    "contract": "CAIIR3KICS2DPESJYX3Y465X6BUBPYBNSCKAISXI2Z3OUZR6ZHDY3XGV",
+    "deployTx": "95c2a801c4bc138ddeb20ae03ca4641a913b76de727e940f6b6098b4b9f1c87b",
+    "note": "Solana investors (payout to the USDC account named in the hook); cash settlement only"
+  },
   "notesV3": {
     "contract": "CDXLJA56MDM7I2U366BJC3KI5QTGUUPXQCY5CIKWZKGKNVNSXSYFKFN3",
     "deployTx": "466f1d79a5b39fb7ec06c96431f38cfe5edc7f6580a3d1e60079ccc38e8b9117",
@@ -69,6 +74,75 @@
       "usdc": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
       "tokenMessengerMinterV2": "CCTPV2vPZJS2u2BBsUoscuikbYjnpFmbFsvVuJdgUMQe",
       "messageTransmitterV2": "CCTPV2Sm4AdWt5296sk4P66VBZ7bEhcARwFaaS9YPbeC"
+    }
+  },
+  "delivery": {
+    "standInIssuer": "GANFHNZ6AGYR7YPLQGMENV3DRG5IQGUH6QON3AHPM6R2LU6FHSBE4FOA",
+    "checked": "2026-12-15",
+    "tokens": {
+      "XLM": {
+        "asset": "native",
+        "contract": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+        "decimals": 7,
+        "standIn": false,
+        "source": "Stellar Asset Contract of native XLM (stellar contract id asset --asset native)"
+      },
+      "EUR": {
+        "asset": "EURC:GB3Q6QDZYTHWT7E5PVS3W7FUT5GVAFC5KSZFFLPU25GO7VTC3NM2ZTVO",
+        "contract": "CCUUDM434BMZMYWYDITHFXHDMIVTGGD6T2I5UKNX5BSLXLW7HVR4MCGZ",
+        "decimals": 7,
+        "standIn": false,
+        "source": "Circle EURC on Stellar testnet, developers.circle.com/stablecoins/eurc-contract-addresses (checked 2026-12-15: symbol EURC, 7 decimals)"
+      },
+      "BTC": {
+        "asset": "BTC:GANFHNZ6AGYR7YPLQGMENV3DRG5IQGUH6QON3AHPM6R2LU6FHSBE4FOA",
+        "contract": "CDGTPC6VA7RFJWK2YVXWGSNFHBEITHDJL4Z5HJUAXGVLK2D74ZB2T6CS",
+        "decimals": 7,
+        "standIn": true,
+        "source": "notes.markets test stand-in: a classic asset issued by the sn-standin account, worth nothing"
+      },
+      "ETH": {
+        "asset": "ETH:GANFHNZ6AGYR7YPLQGMENV3DRG5IQGUH6QON3AHPM6R2LU6FHSBE4FOA",
+        "contract": "CDWAXVF73CQW3XEABNQGZKX4OUAC73CJ2U4O47WFHTYXNIYH65YGNKV5",
+        "decimals": 7,
+        "standIn": true,
+        "source": "notes.markets test stand-in: a classic asset issued by the sn-standin account, worth nothing"
+      },
+      "SOL": {
+        "asset": "SOL:GANFHNZ6AGYR7YPLQGMENV3DRG5IQGUH6QON3AHPM6R2LU6FHSBE4FOA",
+        "contract": "CB7U5AUXA52T67CKTOWGIYV456N7JZR2OWFCEZH5KANDJEIWFODCCSQ4",
+        "decimals": 7,
+        "standIn": true,
+        "source": "notes.markets test stand-in: a classic asset issued by the sn-standin account, worth nothing"
+      },
+      "XRP": {
+        "asset": "XRP:GANFHNZ6AGYR7YPLQGMENV3DRG5IQGUH6QON3AHPM6R2LU6FHSBE4FOA",
+        "contract": "CA6BGTKZCPSLEWUJRFIJW6SROOIE4R5F6R33VMWNSFKT7M5PKB7D7W5M",
+        "decimals": 7,
+        "standIn": true,
+        "source": "notes.markets test stand-in: a classic asset issued by the sn-standin account, worth nothing"
+      },
+      "GBP": {
+        "asset": "GBP:GANFHNZ6AGYR7YPLQGMENV3DRG5IQGUH6QON3AHPM6R2LU6FHSBE4FOA",
+        "contract": "CBFWCFTQV2ITJQGPQ6O7M23EDQEJXGIDGNQ7OJZQAO43MO363PI6RG7F",
+        "decimals": 7,
+        "standIn": true,
+        "source": "notes.markets test stand-in: a classic asset issued by the sn-standin account, worth nothing"
+      },
+      "CHF": {
+        "asset": "CHF:GANFHNZ6AGYR7YPLQGMENV3DRG5IQGUH6QON3AHPM6R2LU6FHSBE4FOA",
+        "contract": "CA4SHO2KYZKUSIALOOHHHVYLEV45ZYDNUA6A2PKRGQGBOANEJY4NX7XQ",
+        "decimals": 7,
+        "standIn": true,
+        "source": "notes.markets test stand-in: a classic asset issued by the sn-standin account, worth nothing"
+      },
+      "XAU": {
+        "asset": "XAU:GANFHNZ6AGYR7YPLQGMENV3DRG5IQGUH6QON3AHPM6R2LU6FHSBE4FOA",
+        "contract": "CCFCVTWEHI5VU57PJ7ZPXN4D44N3H5N37AP2Z6RTL7AIAEANIHG2JM2L",
+        "decimals": 7,
+        "standIn": true,
+        "source": "notes.markets test stand-in: a classic asset issued by the sn-standin account, worth nothing"
+      }
     }
   }
 }

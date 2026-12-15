@@ -225,6 +225,7 @@ fn issue(w: &World) -> u32 {
         initial_bps: 15_000,
         maintenance_bps: 12_000,
         stall_after: 3_600,
+        delivery: None,
     })
 }
 
@@ -686,4 +687,51 @@ fn a_hook_of_any_other_length_is_refused() {
     let att = sign(&[&w.keys[0], &w.keys[1]], &raw);
     let b = |v: &[u8]| Bytes::from_slice(&w.env, v);
     assert_eq!(w.notes.try_subscribe_cctp(&b(&raw), &b(&att)), Err(Ok(code(Error::BadMessage))));
+}
+
+#[test]
+fn a_remote_holder_gets_delivered_tokens_on_stellar() {
+    let w = world();
+    let token = w.env.register_stellar_asset_contract_v2(Address::generate(&w.env)).address();
+    StellarAssetClient::new(&w.env, &token).mint(&w.issuer, &(1_000 * XLM));
+    let id = w.notes.issue(&Terms {
+        issuer: w.issuer.clone(),
+        cash: w.usdc.address.clone(),
+        collateral: w.xlm.address.clone(),
+        collateral_amount: 1_000 * XLM,
+        oracle: w.oracle.address.clone(),
+        underlying: symbol_short!("aaa"),
+        unit_price: 10 * USDC,
+        cap: 5,
+        strike_at: T0 + 600,
+        observations: vec![&w.env, T0 + 1200],
+        coupon: 0,
+        coupon_barrier_bps: 7_000,
+        autocall_bps: 20_000,
+        barrier_bps: 6_000,
+        grace: 300,
+        collateral_oracle: w.xlm_oracle.address.clone(),
+        collateral_asset: symbol_short!("XLM"),
+        haircut_bps: 8_000,
+        initial_bps: 15_000,
+        maintenance_bps: 12_000,
+        stall_after: 3_600,
+        delivery: Some(token.clone()),
+    });
+    let home = Address::generate(&w.env);
+    let who = BytesN::from_array(&w.env, &investor());
+    let (message, attestation) = attested(&w, &msg(&w, 1, 20 * CCTP_USDC, id, &home));
+    w.notes.subscribe_cctp(&message, &attestation);
+    w.notes.deposit_reserve(&id, &w.issuer, &(20 * XLM));
+    w.env.ledger().set_timestamp(T0 + 600);
+    w.oracle.set(&(T0 + 600), &PX);
+    w.notes.fix_strike(&id);
+    w.env.ledger().set_timestamp(T0 + 1200);
+    w.oracle.set(&(T0 + 1200), &(PX / 2));
+    w.notes.observe(&id);
+    w.notes.fund(&id, &w.issuer);
+    // Two units, 10 tokens each, to the Stellar account the hook named; no cash to burn.
+    assert_eq!(w.notes.claim_remote(&id, &BASE, &who), (0, 0));
+    assert_eq!(TokenClient::new(&w.env, &token).balance(&home), 20 * XLM);
+    assert_eq!(w.notes.try_claim_remote(&id, &BASE, &who), Err(Ok(code(Error::NothingToClaim))));
 }
