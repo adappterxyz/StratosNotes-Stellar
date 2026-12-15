@@ -30,6 +30,10 @@
 //! same address on its chain. Collateral never crosses: a remote holder names a Stellar account for it when
 //! subscribing.
 //!
+//! A holder on Solana (CCTP domain 5) is paid to a USDC token account, since CCTP mints there to a token account
+//! and not to a wallet, and a token account cannot be derived from the wallet here. The investor names it in the
+//! hook of the burn they sign; until one is known the holder's USDC buys nothing and stays held for them.
+//!
 //! Nobody has special rights: there is no owner, no upgrade and no pause. The check functions are open to anyone,
 //! so a note does not depend on its issuer or on notes.markets to move forward.
 #![no_std]
@@ -211,7 +215,12 @@ pub enum DataKey {
     Credited(BytesN<32>),
     /// USDC that arrived for a remote address and bought nothing (book closed or full, or the change of a unit).
     Refund(u32, BytesN<32>),
+    /// Where a remote holder is paid on their chain, when that is not their address (Solana: a token account).
+    Payout(u32, BytesN<32>),
 }
+
+/// CCTP's domain for Solana, whose holders are paid to a token account they name.
+pub const SOLANA: u32 = 5;
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
@@ -244,6 +253,8 @@ pub enum Error {
     CallOpen = 22,
     /// The check is not overdue, or its price is there: run `observe`.
     NotStalled = 23,
+    /// A Solana holder has not named the USDC account to pay: see `set_payout`.
+    NoPayoutAccount = 24,
 }
 
 #[contractevent(topics = ["issued"], data_format = "map")]
@@ -364,6 +375,14 @@ pub struct ClaimedRemote {
     pub holder: BytesN<32>,
     pub cash: i128,
     pub collateral: i128,
+}
+
+/// A Solana holder's USDC account for payouts, named in a burn or by a signed message.
+#[contractevent(topics = ["payout_account"], data_format = "map")]
+pub struct PayoutAccount {
+    pub domain: u32,
+    pub holder: BytesN<32>,
+    pub account: BytesN<32>,
 }
 
 #[contractevent(topics = ["refunded_remote"], data_format = "map")]
@@ -531,6 +550,45 @@ fn add_units(env: &Env, id: u32, note: &mut Note, holder: &Holder, units: u64, c
     save_position(env, id, holder, &p);
     note.sold += units;
     note.proceeds += note.terms.unit_price * units as i128;
+}
+
+fn payout_account(env: &Env, domain: u32, holder: &BytesN<32>) -> Option<BytesN<32>> {
+    env.storage().persistent().get(&DataKey::Payout(domain, holder.clone()))
+}
+
+fn set_payout_account(env: &Env, domain: u32, holder: &BytesN<32>, account: &BytesN<32>) {
+    let key = DataKey::Payout(domain, holder.clone());
+    env.storage().persistent().set(&key, account);
+    env.storage().persistent().extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+    PayoutAccount { domain, holder: holder.clone(), account: account.clone() }.publish(env);
+}
+
+/// The mint recipient for a payout: the holder's own address, or on Solana the USDC account they named.
+fn mint_recipient(env: &Env, domain: u32, holder: &BytesN<32>) -> BytesN<32> {
+    if domain != SOLANA {
+        return holder.clone();
+    }
+    match payout_account(env, domain, holder) {
+        Some(a) => a,
+        None => panic_with_error!(env, Error::NoPayoutAccount),
+    }
+}
+
+/// What a Solana holder signs to name their payout account: readable text, so a wallet shows what it signs.
+pub fn payout_message(env: &Env, account: &BytesN<32>) -> Bytes {
+    let mut m = Bytes::from_slice(env, b"StratosNotes payout account\ncontract: ");
+    let mut me = [0u8; 56];
+    env.current_contract_address().to_string().copy_into_slice(&mut me);
+    m.extend_from_slice(&me);
+    m.extend_from_slice(b"\naccount: ");
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut hex = [0u8; 64];
+    for (i, b) in account.to_array().iter().enumerate() {
+        hex[2 * i] = HEX[(b >> 4) as usize];
+        hex[2 * i + 1] = HEX[(b & 15) as usize];
+    }
+    m.extend_from_slice(&hex);
+    m
 }
 
 fn cctp_config(env: &Env) -> CctpConfig {
@@ -1003,6 +1061,22 @@ impl Notes {
         env.storage().persistent().get(&DataKey::Refund(domain, holder)).unwrap_or(0)
     }
 
+    /// The USDC account a Solana holder is paid to, if they named one.
+    pub fn payout_to(env: Env, domain: u32, holder: BytesN<32>) -> Option<BytesN<32>> {
+        payout_account(&env, domain, &holder)
+    }
+
+    /// Anyone: name or change a Solana holder's payout account, with the holder's ed25519 signature over
+    /// `payout_message` (the text "StratosNotes payout account", this contract and the account in hex). For a
+    /// holder whose burn named none, or whose account changed.
+    pub fn set_payout(env: Env, holder: BytesN<32>, account: BytesN<32>, signature: BytesN<64>) {
+        if account.to_array() == [0u8; 32] {
+            panic_with_error!(&env, Error::BadAmount);
+        }
+        env.crypto().ed25519_verify(&holder, &payout_message(&env, &account), &signature);
+        set_payout_account(&env, SOLANA, &holder, &account);
+    }
+
     // ---------------------------------------------------------------------------------------------------------
     // Investors on other chains, through Circle's CCTP
     // ---------------------------------------------------------------------------------------------------------
@@ -1016,6 +1090,10 @@ impl Notes {
     /// the USDC has not been minted yet it has the forwarder mint it, and each message is credited once. The
     /// address that burned gets as many whole units as the USDC pays for while the book is open; the rest, or
     /// all of it when the book is closed or full, stays refundable to that address on its chain.
+    ///
+    /// From Solana the hook must also name the buyer's USDC account (32 bytes after the Stellar account), unless
+    /// one is already known for them. Without it nothing is bought: the USDC is held, refundable once an account
+    /// is named with `set_payout`. Hooks from other chains may leave it out.
     pub fn subscribe_cctp(env: Env, message: Bytes, attestation: Bytes) -> u64 {
         let cfg = cctp_config(&env);
         cctp::verify(&env, &cfg, &message, &attestation);
@@ -1035,9 +1113,17 @@ impl Notes {
                 panic_with_error!(&env, Error::MintMismatch);
             }
         }
-        // Units only in a note that is open, paid in this USDC, and has room; everything else is refundable.
+        if m.source_domain == SOLANA {
+            if let Some(a) = &m.payout_to {
+                set_payout_account(&env, SOLANA, &m.sender, a);
+            }
+        }
+        let payable = m.source_domain != SOLANA || payout_account(&env, SOLANA, &m.sender).is_some();
+        // Units only for a holder who can be paid, in a note that is open, paid in this USDC, and has room;
+        // everything else is refundable.
         let mut units: u64 = 0;
-        if let Some(mut note) = env.storage().persistent().get::<_, Note>(&DataKey::Note(m.note)) {
+        let note = if payable { env.storage().persistent().get::<_, Note>(&DataKey::Note(m.note)) } else { None };
+        if let Some(mut note) = note {
             if note.status == OPEN && env.ledger().timestamp() < note.terms.strike_at && note.terms.cash == cfg.usdc {
                 let want = (m.received / note.terms.unit_price) as u64;
                 let room = note.terms.cap - note.sold;
@@ -1071,7 +1157,8 @@ impl Notes {
     }
 
     /// Anyone: pay a holder on another chain what note `id` owes them. Cash is burned here through CCTP for the
-    /// holder's own address on their chain (Circle's fee for the transfer, if any, comes out of it); after a
+    /// holder's own address on their chain, or on Solana for the USDC account they named (Circle's fee for the
+    /// transfer, if any, comes out of it); after a
     /// default their share of the collateral goes to the Stellar account they named. Returns (cash, collateral).
     pub fn claim_remote(env: Env, id: u32, domain: u32, holder: BytesN<32>) -> (i128, i128) {
         let cfg = cctp_config(&env);
@@ -1084,6 +1171,7 @@ impl Notes {
         if cash == 0 && collateral == 0 {
             panic_with_error!(&env, Error::NothingToClaim);
         }
+        let recipient = if cash > 0 { mint_recipient(&env, domain, &holder) } else { holder.clone() };
         p.seen = note.paid_per_unit;
         p.carry = owed_cash - cash;
         if note.status == DEFAULTED {
@@ -1092,7 +1180,7 @@ impl Notes {
         let to = p.collateral_to.clone();
         save_position(&env, id, &key, &p);
         if cash > 0 {
-            cctp::burn_to(&env, &cfg, cash, domain, &holder);
+            cctp::burn_to(&env, &cfg, cash, domain, &recipient);
         }
         if collateral > 0 {
             match to {
@@ -1108,7 +1196,8 @@ impl Notes {
         (cash, collateral)
     }
 
-    /// Anyone: send back, through CCTP, USDC that arrived for a remote address and bought nothing.
+    /// Anyone: send back, through CCTP, USDC that arrived for a remote address and bought nothing (on Solana, to
+    /// the USDC account the holder named).
     pub fn refund_remote(env: Env, domain: u32, holder: BytesN<32>) -> i128 {
         let cfg = cctp_config(&env);
         let key = DataKey::Refund(domain, holder.clone());
@@ -1117,8 +1206,9 @@ impl Notes {
         if amount == 0 {
             panic_with_error!(&env, Error::NothingToClaim);
         }
+        let recipient = mint_recipient(&env, domain, &holder);
         env.storage().persistent().set(&key, &(held - amount));
-        cctp::burn_to(&env, &cfg, amount, domain, &holder);
+        cctp::burn_to(&env, &cfg, amount, domain, &recipient);
         RefundedRemote { domain, holder, amount }.publish(&env);
         amount
     }

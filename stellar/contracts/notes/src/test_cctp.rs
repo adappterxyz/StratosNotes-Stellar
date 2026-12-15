@@ -252,6 +252,9 @@ struct Msg {
     mint_recipient: StdVec<u8>,
     hook_recipient: StdVec<u8>,
     collateral_to: StdVec<u8>,
+    src_domain: u32,
+    /// The payout account at the end of the hook, if any.
+    payout: Option<[u8; 32]>,
 }
 
 fn investor() -> [u8; 32] {
@@ -272,6 +275,8 @@ fn msg(w: &World, nonce: u8, amount: u128, note: u32, collateral_to: &Address) -
         mint_recipient: contract_id(&w.env, &w.forwarder.address),
         hook_recipient: strkey(&w.env, &w.notes.address),
         collateral_to: strkey(&w.env, collateral_to),
+        src_domain: BASE,
+        payout: None,
     }
 }
 
@@ -283,7 +288,7 @@ fn encode(m: &Msg) -> StdVec<u8> {
     };
     let mut o = StdVec::new();
     o.extend(1u32.to_be_bytes()); // version
-    o.extend(BASE.to_be_bytes());
+    o.extend(m.src_domain.to_be_bytes());
     o.extend(m.dest_domain.to_be_bytes());
     o.extend([m.nonce; 32]);
     o.extend([0x11; 32]); // sender: the source chain's token messenger
@@ -305,6 +310,9 @@ fn encode(m: &Msg) -> StdVec<u8> {
     o.extend(&m.hook_recipient);
     o.extend(m.note.to_be_bytes());
     o.extend(&m.collateral_to);
+    if let Some(p) = m.payout {
+        o.extend(p);
+    }
     o
 }
 
@@ -541,4 +549,141 @@ fn without_cctp_configured_remote_functions_are_refused() {
     let empty = Bytes::new(&env);
     assert_eq!(notes.try_subscribe_cctp(&empty, &empty), Err(Ok(code(Error::NoCctp))));
     assert_eq!(notes.cctp(), None);
+}
+
+// ---- Investors on Solana: paid to the USDC account they name ---------------------------------------------------
+
+const SOLANA_DOMAIN: u32 = 5;
+const ACCOUNT: [u8; 32] = [0x55; 32];
+
+fn solana_key() -> ed25519_dalek::SigningKey {
+    ed25519_dalek::SigningKey::from_bytes(&[5u8; 32])
+}
+
+/// A Solana wallet: an ed25519 public key, which is what CCTP puts as a Solana burn's message sender.
+fn solana_wallet(w: &World) -> BytesN<32> {
+    BytesN::from_array(&w.env, &solana_key().verifying_key().to_bytes())
+}
+
+fn solana_msg(w: &World, nonce: u8, amount: u128, note: u32, payout: Option<[u8; 32]>) -> Msg {
+    Msg {
+        sender: solana_key().verifying_key().to_bytes(),
+        src_domain: SOLANA_DOMAIN,
+        payout,
+        ..msg(w, nonce, amount, note, &Address::generate(&w.env))
+    }
+}
+
+/// What the wallet signs to name `account`, written out here independently of the contract.
+fn payout_text(w: &World, account: &[u8; 32]) -> StdVec<u8> {
+    let hex: std::string::String = account.iter().map(|b| std::format!("{:02x}", b)).collect();
+    let me = std::string::String::from_utf8(strkey(&w.env, &w.notes.address)).unwrap();
+    std::format!("StratosNotes payout account\ncontract: {}\naccount: {}", me, hex).into_bytes()
+}
+
+fn signed(w: &World, key: &ed25519_dalek::SigningKey, account: &[u8; 32]) -> BytesN<64> {
+    use ed25519_dalek::Signer;
+    BytesN::from_array(&w.env, &key.sign(&payout_text(w, account)).to_bytes())
+}
+
+#[test]
+fn a_solana_burn_names_the_usdc_account_its_payouts_go_to() {
+    let w = world();
+    let id = issue(&w);
+    let who = solana_wallet(&w);
+    let (message, attestation) = attested(&w, &solana_msg(&w, 1, 25 * CCTP_USDC, id, Some(ACCOUNT)));
+    assert_eq!(w.notes.subscribe_cctp(&message, &attestation), 2);
+    let holder = Holder::Remote(SOLANA_DOMAIN, who.clone());
+    assert_eq!(w.notes.position(&id, &holder).units, 2);
+    let account = BytesN::from_array(&w.env, &ACCOUNT);
+    assert_eq!(w.notes.payout_to(&SOLANA_DOMAIN, &who), Some(account.clone()));
+    // The change goes to the account, not to the wallet.
+    assert_eq!(w.notes.refund_remote(&SOLANA_DOMAIN, &who), 5 * USDC);
+    let sent = w.messenger.last().unwrap();
+    assert_eq!((sent.amount, sent.domain, sent.recipient), (5 * USDC, SOLANA_DOMAIN, account.clone()));
+
+    // A coupon: burned for the same account.
+    w.env.ledger().set_timestamp(T0 + 600);
+    w.oracle.set(&(T0 + 600), &PX);
+    w.notes.fix_strike(&id);
+    w.env.ledger().set_timestamp(T0 + 1200);
+    w.oracle.set(&(T0 + 1200), &PX);
+    w.notes.observe(&id);
+    w.notes.fund(&id, &w.issuer);
+    let (cash, _) = w.notes.claim_remote(&id, &SOLANA_DOMAIN, &who);
+    assert_eq!(cash, 2 * (USDC / 3) - 2 * (USDC / 3) % 10);
+    let sent = w.messenger.last().unwrap();
+    assert_eq!((sent.amount, sent.domain, sent.recipient), (cash, SOLANA_DOMAIN, account));
+}
+
+#[test]
+fn a_solana_burn_without_an_account_buys_nothing_until_one_is_signed_for() {
+    let w = world();
+    let id = issue(&w);
+    let who = solana_wallet(&w);
+    // No account, or all zeros: no units; the USDC is held for the wallet.
+    let (message, attestation) = attested(&w, &solana_msg(&w, 1, 20 * CCTP_USDC, id, None));
+    assert_eq!(w.notes.subscribe_cctp(&message, &attestation), 0);
+    let (message, attestation) = attested(&w, &solana_msg(&w, 2, 10 * CCTP_USDC, id, Some([0u8; 32])));
+    assert_eq!(w.notes.subscribe_cctp(&message, &attestation), 0);
+    assert_eq!(w.notes.refundable(&SOLANA_DOMAIN, &who), 30 * USDC);
+    assert_eq!(w.notes.payout_to(&SOLANA_DOMAIN, &who), None);
+    assert_eq!(w.notes.note(&id).sold, 0);
+    // It cannot be sent anywhere yet.
+    assert_eq!(w.notes.try_refund_remote(&SOLANA_DOMAIN, &who), Err(Ok(code(Error::NoPayoutAccount))));
+
+    // Only the wallet's own signature names an account: not a stranger's, not one for another account.
+    let account = BytesN::from_array(&w.env, &ACCOUNT);
+    let stranger = ed25519_dalek::SigningKey::from_bytes(&[6u8; 32]);
+    assert!(w.notes.try_set_payout(&who, &account, &signed(&w, &stranger, &ACCOUNT)).is_err());
+    assert!(w.notes.try_set_payout(&who, &account, &signed(&w, &solana_key(), &[0x66; 32])).is_err());
+    assert_eq!(w.notes.payout_to(&SOLANA_DOMAIN, &who), None);
+    w.notes.set_payout(&who, &account, &signed(&w, &solana_key(), &ACCOUNT));
+    assert_eq!(w.notes.payout_to(&SOLANA_DOMAIN, &who), Some(account.clone()));
+    assert_eq!(w.notes.refund_remote(&SOLANA_DOMAIN, &who), 30 * USDC);
+    assert_eq!(w.messenger.last().unwrap().recipient, account);
+
+    // Once an account is known, a later burn that names none buys units.
+    let (message, attestation) = attested(&w, &solana_msg(&w, 3, 10 * CCTP_USDC, id, None));
+    assert_eq!(w.notes.subscribe_cctp(&message, &attestation), 1);
+}
+
+#[test]
+fn a_later_burn_or_signature_changes_the_account() {
+    let w = world();
+    let id = issue(&w);
+    let who = solana_wallet(&w);
+    let (message, attestation) = attested(&w, &solana_msg(&w, 1, 10 * CCTP_USDC, id, Some(ACCOUNT)));
+    w.notes.subscribe_cctp(&message, &attestation);
+    let (message, attestation) = attested(&w, &solana_msg(&w, 2, 10 * CCTP_USDC, id, Some([0x77; 32])));
+    w.notes.subscribe_cctp(&message, &attestation);
+    assert_eq!(w.notes.payout_to(&SOLANA_DOMAIN, &who), Some(BytesN::from_array(&w.env, &[0x77; 32])));
+    w.notes.set_payout(&who, &BytesN::from_array(&w.env, &ACCOUNT), &signed(&w, &solana_key(), &ACCOUNT));
+    assert_eq!(w.notes.payout_to(&SOLANA_DOMAIN, &who), Some(BytesN::from_array(&w.env, &ACCOUNT)));
+    assert_eq!(w.notes.position(&id, &Holder::Remote(SOLANA_DOMAIN, who)).units, 2);
+}
+
+#[test]
+fn hooks_from_other_chains_are_paid_to_the_sender_with_or_without_an_account() {
+    let w = world();
+    let id = issue(&w);
+    let who = BytesN::from_array(&w.env, &investor());
+    // A Base hook that carries an account anyway: units credited, payouts still go to the Base address.
+    let m = Msg { payout: Some(ACCOUNT), ..msg(&w, 1, 15 * CCTP_USDC, id, &Address::generate(&w.env)) };
+    let (message, attestation) = attested(&w, &m);
+    assert_eq!(w.notes.subscribe_cctp(&message, &attestation), 1);
+    assert_eq!(w.notes.payout_to(&BASE, &who), None);
+    w.notes.refund_remote(&BASE, &who);
+    assert_eq!(w.messenger.last().unwrap().recipient, who);
+}
+
+#[test]
+fn a_hook_of_any_other_length_is_refused() {
+    let w = world();
+    let id = issue(&w);
+    let mut raw = encode(&solana_msg(&w, 1, 10 * CCTP_USDC, id, Some(ACCOUNT)));
+    raw.truncate(raw.len() - 16);
+    let att = sign(&[&w.keys[0], &w.keys[1]], &raw);
+    let b = |v: &[u8]| Bytes::from_slice(&w.env, v);
+    assert_eq!(w.notes.try_subscribe_cctp(&b(&raw), &b(&att)), Err(Ok(code(Error::BadMessage))));
 }

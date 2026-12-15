@@ -8,7 +8,10 @@
 //!           fee executed 32, expiration 32, hook data
 //! A transfer to Stellar names Circle's forwarder as mint recipient; its hook data is 24 zero bytes, a version and
 //! the recipient's length (4 bytes each), the recipient's address as text, then the recipient's own data. Ours:
-//! the note's number (4 bytes, big-endian) and the Stellar account for collateral (56 characters).
+//! the note's number (4 bytes, big-endian), the Stellar account for collateral (56 characters) and, optionally,
+//! 32 bytes naming where the holder is paid on their own chain. A burn from Solana needs it: CCTP mints there to a
+//! token account, not to the wallet that burned, so the investor names their USDC account in the burn they sign.
+//! A hook without it (as Base burns are) still parses.
 use soroban_sdk::{contractclient, panic_with_error, token, xdr::ToXdr, Address, Bytes, BytesN, Env};
 
 use crate::{CctpConfig, Error};
@@ -20,6 +23,8 @@ const HOOK: u32 = HEADER + 228;
 const STRKEY: u32 = 56;
 /// Header, body, the forwarder's hook fields and ours.
 const MESSAGE_LEN: u32 = HOOK + 32 + STRKEY + 4 + STRKEY;
+/// The same with the payout account at the end.
+const MESSAGE_LEN_PAYOUT: u32 = MESSAGE_LEN + 32;
 /// A standard transfer: finalised on the source chain.
 const FINALITY_STANDARD: u32 = 2000;
 
@@ -62,6 +67,8 @@ pub struct Burn {
     pub received: i128,
     pub note: u32,
     pub collateral_to: Address,
+    /// The account the holder is paid to on their chain, if the hook names one (all zeros counts as none).
+    pub payout_to: Option<BytesN<32>>,
 }
 
 fn bad(env: &Env) -> ! {
@@ -135,7 +142,7 @@ pub fn verify(env: &Env, cfg: &CctpConfig, message: &Bytes, attestation: &Bytes)
 /// Read a burn message and check it is one for this contract: sent to this network, minted to Circle's forwarder,
 /// forwarded to this contract, of this USDC's size and shape.
 pub fn parse(env: &Env, cfg: &CctpConfig, m: &Bytes) -> Burn {
-    if m.len() != MESSAGE_LEN {
+    if m.len() != MESSAGE_LEN && m.len() != MESSAGE_LEN_PAYOUT {
         bad(env);
     }
     if u32_at(env, m, 8) != cfg.domain || b32_at(env, m, HEADER + 36) != contract_id(env, &cfg.forwarder) {
@@ -160,6 +167,16 @@ pub fn parse(env: &Env, cfg: &CctpConfig, m: &Bytes) -> Burn {
         bad(env);
     }
     let ours = HOOK + 32 + STRKEY;
+    let payout_to = if m.len() == MESSAGE_LEN_PAYOUT {
+        let p = b32_at(env, m, MESSAGE_LEN);
+        if p.to_array() == [0u8; 32] {
+            None
+        } else {
+            Some(p)
+        }
+    } else {
+        None
+    };
     Burn {
         source_domain: u32_at(env, m, 4),
         nonce: b32_at(env, m, 12),
@@ -167,6 +184,7 @@ pub fn parse(env: &Env, cfg: &CctpConfig, m: &Bytes) -> Burn {
         received: (amount - fee) * DECIMALS_FACTOR,
         note: u32_at(env, m, ours),
         collateral_to: Address::from_string_bytes(&m.slice(ours + 4..ours + 4 + STRKEY)),
+        payout_to,
     }
 }
 
