@@ -31,10 +31,29 @@ async function connect() {
   const F = await loadFreighter().catch(() => null);
   if (!F) throw new Error('Could not load Freighter. Is the extension installed?');
   const r = await F.requestAccess();
-  if (r.error || !r.address) throw new Error(r.error?.message ?? 'Freighter did not answer. Is it installed and set to Testnet?');
+  if (r.error || !r.address)
+    throw new Error(r.error?.message ?? 'Freighter did not answer. Is it installed and set to Testnet?');
   set({ address: r.address, name: 'Freighter' });
 }
 const disconnect = () => set({ address: null, name: '' });
+
+/** Whether Freighter is installed: true with a test signer; false when the extension does not answer. */
+export async function freighterInstalled(): Promise<boolean> {
+  if (testSigner()) return true;
+  const F = await loadFreighter().catch(() => null);
+  if (!F) return false;
+  const r = await F.isConnected().catch(() => null);
+  return !!r?.isConnected;
+}
+
+/** The network Freighter is set to (null with a test signer, or when it does not say). */
+export async function freighterNetwork(): Promise<{ name: string; testnet: boolean } | null> {
+  if (testSigner() || snap.name !== 'Freighter') return null;
+  const F = await loadFreighter().catch(() => null);
+  const r = await F?.getNetwork().catch(() => null);
+  if (!r || r.error || !r.networkPassphrase) return null;
+  return { name: r.network, testnet: r.networkPassphrase === PASSPHRASE };
+}
 
 /** Whoever signs for the connected account: the stand-in, or Freighter. */
 export function stellarSigner(): { address: string; sign(xdr: string): Promise<string> } | null {

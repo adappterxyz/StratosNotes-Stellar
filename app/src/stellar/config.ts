@@ -34,6 +34,13 @@ export const PASSPHRASE = 'Test SDF Network ; September 2015';
 /** Any funded account: read calls are simulated as if it sent them. */
 export const READER = 'GBRBE72PFLWMLNR367W57PDXUBJWNWMKXXITXFKL6VDHKOTSLMXFVLQ7';
 export const EXPLORER = 'https://stellar.expert/explorer/testnet';
+export const HORIZON = 'https://horizon-testnet.stellar.org';
+/** Circle's USDC on Stellar testnet as a classic asset (its contract is USDC above: `stellar contract id asset`). */
+export const USDC_ASSET = 'USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5';
+/** Where to get what a new user needs. */
+export const FREIGHTER_INSTALL = 'https://www.freighter.app/';
+export const FRIENDBOT = 'https://friendbot.stellar.org';
+export const USDC_FAUCET = 'https://faucet.circle.com/';
 /** Prices and units on Stellar: 7 decimals; Reflector's prices: 14. */
 export const DEC = 7;
 export const PRICE_DEC = 14;

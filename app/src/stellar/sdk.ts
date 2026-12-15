@@ -30,6 +30,9 @@ export function loadSdk(): Promise<Sdk> {
 }
 
 export interface Freighter {
+  /** True when the extension is installed in this browser (it answers the page). */
+  isConnected(): Promise<{ isConnected: boolean; error?: unknown }>;
+  getNetwork(): Promise<{ network: string; networkPassphrase: string; error?: unknown }>;
   requestAccess(): Promise<{ address?: string; error?: { message?: string } }>;
   signTransaction(
     xdr: string,

@@ -135,7 +135,7 @@ export function ReviewStep({
           <h3>Issue on Stellar testnet</h3>
           <span className="xs muted">From your Stellar account, which becomes the issuer</span>
         </div>
-        <StellarWalletRow hint="Freighter, set to Testnet. It pays the network fee and locks the XLM." />
+        <StellarWalletRow forIssuer hint="Freighter, set to Testnet. It pays the network fee and locks the XLM." />
         {errors.length > 0 && (
           <ul className="issues">
             {errors.map((e) => (
