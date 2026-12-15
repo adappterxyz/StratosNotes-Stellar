@@ -42,7 +42,7 @@ const kp = Keypair.fromSecretKey(
 const USDC = new PublicKey('4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU');
 const ata = PublicKey.findProgramAddressSync(
   [kp.publicKey.toBuffer(), new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA').toBuffer(), USDC.toBuffer()],
-  new PublicKey('ATokenGPvbdGVxr1b2hYZzsjVhv1T9oKoQ2EhPqmWbFB'),
+  new PublicKey('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL'),
 )[0];
 const conn = new Connection('https://api.devnet.solana.com', 'confirmed');
 const ataBalance = async () => (await conn.getTokenAccountBalance(ata).catch(() => null))?.value.uiAmountString ?? 'no account';

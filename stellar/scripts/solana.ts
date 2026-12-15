@@ -9,18 +9,24 @@
  *       burn USDC on Solana devnet for a note on Stellar (`deposit_for_burn_with_hook`). The hook names the notes
  *       contract to Circle's forwarder, then the note, the Stellar account and the wallet's associated USDC
  *       account: where the contract will pay coupons, redemption and refunds.
+ *   npx tsx stellar/scripts/solana.ts set-payout [account]
+ *       name the USDC account the notes contract pays this wallet to (default: its associated one), with the
+ *       wallet's ed25519 signature over the contract's payout message (`set_payout`). For a burn that named none
+ *       or the wrong one.
  *   npx tsx stellar/scripts/solana.ts deliver <solana tx>
  *       wait for Circle's attestation (source domain 5), then hand it to the notes contract (`subscribe_cctp`).
  *       SOURCE (default sn-issuer) pays the Stellar fee.
  *   npx tsx stellar/scripts/solana.ts receive <stellar tx>
  *       wait for Circle's attestation of a burn on Stellar for Solana, create the recipient's associated USDC
- *       account if it is missing (only when it is this wallet's), then `receive_message` on Solana: the USDC is
+ *       account if it is missing (only when it is this wallet's; a transaction of its own, as `receive_message` is
+ *       close to Solana's size limit), then `receive_message` on Solana: the USDC is
  *       minted to that account. Anyone can do this; the wallet pays the fee and the used-nonce rent.
  *
  * SOLANA_KEY (default ~/.config/solana/id.json) is the wallet; its key is read here and never printed.
  * SOLANA_RPC overrides devnet's RPC; NOTES the notes contract (default: deployments/testnet.json).
  */
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createPrivateKey, sign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import {
@@ -40,7 +46,7 @@ export const MESSAGE_TRANSMITTER = new PublicKey('CCTPV2Sm4AdWt5296sk4P66VBZ7bEh
 export const TOKEN_MESSENGER_MINTER = new PublicKey('CCTPV2vPZJS2u2BBsUoscuikbYjnpFmbFsvVuJdgUMQe');
 export const SOLANA_USDC = new PublicKey('4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU');
 const TOKEN_PROGRAM = new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
-const ATA_PROGRAM = new PublicKey('ATokenGPvbdGVxr1b2hYZzsjVhv1T9oKoQ2EhPqmWbFB');
+const ATA_PROGRAM = new PublicKey('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL');
 /** Anchor instruction discriminators, from Circle's v2 IDLs. */
 const DEPOSIT_FOR_BURN_WITH_HOOK = [111, 245, 62, 131, 204, 108, 223, 155];
 const RECEIVE_MESSAGE = [38, 144, 127, 225, 31, 225, 238, 25];
@@ -216,9 +222,28 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const notes = notesContract();
     const hook = Buffer.from(forwardHook(notes, `0x${notesHook(Number(args[1]), args[2], payout).toString('hex')}`).slice(2), 'hex');
     const event = Keypair.generate();
-    const tx = new Transaction().add(burnToStellar(kp.publicKey, from.account, event.publicKey, amount, hook));
+    // The payout account first, so a burn can never name an account that cannot exist.
+    const tx = new Transaction().add(createAtaIdempotent(kp.publicKey, kp.publicKey), burnToStellar(kp.publicKey, from.account, event.publicKey, amount, hook));
     const sig = await sendAndConfirmTransaction(c, tx, [kp, event]);
     console.log(JSON.stringify({ from: kp.publicKey.toBase58(), burned_from: from.account.toBase58(), payout_account: payout.toBase58(), notes, note: Number(args[1]), tx: sig }));
+  } else if (cmd === 'set-payout' && args.length <= 1) {
+    const kp = wallet();
+    const account = args[0] ? new PublicKey(args[0]) : ata(kp.publicKey);
+    if (!(await c.getAccountInfo(account))) throw new Error(`${account.toBase58()} is not an account on devnet`);
+    const notes = notesContract();
+    const message = Buffer.from(`StratosNotes payout account\ncontract: ${notes}\naccount: ${account.toBuffer().toString('hex')}`);
+    // An ed25519 key object from the wallet's 32-byte seed (PKCS#8 prefix for Ed25519).
+    const key = createPrivateKey({ key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), Buffer.from(kp.secretKey.subarray(0, 32))]), format: 'der', type: 'pkcs8' });
+    const signature = sign(null, message, key).toString('hex');
+    const run = spawnSync(
+      'stellar',
+      ['contract', 'invoke', '--id', notes, '--network', 'testnet', '--source', process.env.SOURCE ?? 'sn-issuer', '--',
+        'set_payout', '--holder', kp.publicKey.toBuffer().toString('hex'), '--account', account.toBuffer().toString('hex'), '--signature', signature],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+    );
+    if (run.status !== 0) throw new Error(`set_payout refused: ${run.stderr.trim().split('\n').slice(-3).join(' ')}`);
+    const tx = /Signing transaction: ([0-9a-f]{64})/.exec(run.stderr)?.[1];
+    console.log(JSON.stringify({ wallet: kp.publicKey.toBase58(), payout_account: account.toBase58(), notes, tx }));
   } else if (cmd === 'deliver' && args.length === 1) {
     const m = await attested(SOLANA_DOMAIN, args[0]);
     const out = execFileSync(
@@ -233,14 +258,18 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const m = await attested(STELLAR_DOMAIN, args[0]);
     const message = Buffer.from(m.message.slice(2), 'hex');
     const to = mintRecipientOf(message);
-    const tx = new Transaction();
-    if (to.equals(ata(kp.publicKey))) tx.add(createAtaIdempotent(kp.publicKey, kp.publicKey));
-    else if (!(await c.getAccountInfo(to))) throw new Error(`the recipient ${to.toBase58()} is not a token account yet`);
-    tx.add(await receiveFromStellar(c, kp.publicKey, message, Buffer.from(m.attestation.slice(2), 'hex')));
+    // The payout account, if it is missing: a transaction of its own, since receive_message alone is near
+    // Solana's 1,232-byte limit.
+    if (!(await c.getAccountInfo(to))) {
+      if (!to.equals(ata(kp.publicKey))) throw new Error(`the recipient ${to.toBase58()} is not a token account yet`);
+      const made = await sendAndConfirmTransaction(c, new Transaction().add(createAtaIdempotent(kp.publicKey, kp.publicKey)), [kp]);
+      console.log(JSON.stringify({ created: to.toBase58(), tx: made }));
+    }
+    const tx = new Transaction().add(await receiveFromStellar(c, kp.publicKey, message, Buffer.from(m.attestation.slice(2), 'hex')));
     const sig = await sendAndConfirmTransaction(c, tx, [kp]);
     const bal = await c.getTokenAccountBalance(to);
     console.log(JSON.stringify({ tx: sig, minted_to: to.toBase58(), balance: bal.value.uiAmountString }));
   } else {
-    console.log('commands: balance | send <amount> <note id> <stellar account> | deliver <solana tx> | receive <stellar tx>');
+    console.log('commands: balance | set-payout [account] | send <amount> <note id> <stellar account> | deliver <solana tx> | receive <stellar tx>');
   }
 }

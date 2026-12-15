@@ -209,7 +209,7 @@ const SOL = {
   transmitter: new PublicKey('CCTPV2Sm4AdWt5296sk4P66VBZ7bEhcARwFaaS9YPbeC'),
   minter: new PublicKey('CCTPV2vPZJS2u2BBsUoscuikbYjnpFmbFsvVuJdgUMQe'),
   token: new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'),
-  ata: new PublicKey('ATokenGPvbdGVxr1b2hYZzsjVhv1T9oKoQ2EhPqmWbFB'),
+  ata: new PublicKey('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL'),
 };
 /** Solana holders are paid only by a contract that knows where: v4 on. */
 const TAKES_SOLANA = NOTES !== V3 && NOTES !== 'CCR3XBX6LWDII7XJBSFU2GPGKVDUGXZB6STIJASWBYFSGY7ATL6KK4UW';
@@ -618,7 +618,8 @@ document.addEventListener('click', async (ev) => {
         const payout = ataOf(sol.key);
         const event = Keypair.generate(); // the account Circle's program writes the message to
         const hook = Buffer.from(hookFor(Number(id), st.address, payout).slice(2), 'hex');
-        const tx = await solSend(new Transaction().add(solBurn(sol.key, from.account, event.publicKey, usdc, hook)), [event]);
+        // The payout account is created first (if missing), so the burn can only name an account that exists.
+        const tx = await solSend(new Transaction().add(createAta(sol.key, sol.key), solBurn(sol.key, from.account, event.publicKey, usdc, hook)), [event]);
         pending.push({ note: Number(id), tx, ready: false, chain: 'sol' });
         savePending();
         return `Burned on Solana, naming ${short(payout.toBase58())} for payouts. Circle attests it in under a minute; the Deliver button then turns on.`;
@@ -669,10 +670,9 @@ document.addEventListener('click', async (ev) => {
         say(id, 'Attested. Confirm in your Solana wallet…');
         const message = Buffer.from(m.message.slice(2), 'hex');
         const to = new PublicKey(message.subarray(184, 216));
-        const tx = new Transaction();
-        if (to.equals(ataOf(sol.key))) tx.add(createAta(sol.key, sol.key)); // the payout account, if it was closed
-        tx.add(await solReceive(sol.key, message, Buffer.from(m.attestation.slice(2), 'hex')));
-        const sig = await solSend(tx);
+        // The payout account, if it was closed: a transaction of its own (receive_message is near Solana's size limit).
+        if (!(await sol.conn.getAccountInfo(to)) && to.equals(ataOf(sol.key))) await solSend(new Transaction().add(createAta(sol.key, sol.key)));
+        const sig = await solSend(new Transaction().add(await solReceive(sol.key, message, Buffer.from(m.attestation.slice(2), 'hex'))));
         return `Paid: the USDC is in ${short(to.toBase58())} on Solana (${short(sig)}).`;
       });
     } else {
