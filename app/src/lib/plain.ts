@@ -1,5 +1,6 @@
 /** A note's key terms in plain words, for investors deciding whether to subscribe. */
 import type { ProductParams } from '@sn/core';
+import { deliveredOf } from './delivered';
 
 export interface PlainTerm {
   kind: 'good' | 'risk' | 'info';
@@ -42,7 +43,7 @@ export function plainTerms(p: ProductParams, sym: string, collateralRatioPct?: n
       kind: 'risk',
       text:
         p.settlement === 'physical'
-          ? `If ${what} ends below ${p.knockInBarrierPct}% of its starting price, you receive the stock or token instead of your money, worth less than you paid.`
+          ? `If ${what} ends below ${p.knockInBarrierPct}% of its starting price, you receive ${deliveredOf(p).long === 'the stock' ? 'the stock or token' : deliveredOf(p).long} instead of your money, worth less than you paid.`
           : `If ${what} ends below ${p.knockInBarrierPct}% of its starting price, you get back only what it is worth then (for example 50% if it halved).`,
     });
   }

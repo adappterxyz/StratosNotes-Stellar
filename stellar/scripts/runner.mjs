@@ -65,7 +65,7 @@ function observe(id, n, tag) {
   const after = call('note', ['--id', String(id)], false);
   console.log(
     `${tag}: check ${n.next + 1} at ${after.last_price} (strike ${after.strike}): ` +
-      (after.pending ? `${after.due_per_unit} a unit${after.deliver_due ? ` and ${after.deliver_due} of the token delivered` : ''} due by ${new Date(after.due_by * 1000).toISOString()}${after.due_final ? ', redeems the note' : ''}` : 'nothing due'),
+      (after.pending ? `${after.due_per_unit} a unit${BigInt(after.deliver_due ?? 0) > 0n ? ` and ${after.deliver_due} of the token delivered` : ''} due by ${new Date(after.due_by * 1000).toISOString()}${after.due_final ? ', redeems the note' : ''}` : 'nothing due'),
   );
 }
 

@@ -218,9 +218,41 @@ npx tsx scripts/solana.ts set-payout [account]             # re-point payouts, s
 
 ## Live on testnet
 
-The current contract is `CAIIR3KICS2DPESJYX3Y465X6BUBPYBNSCKAISXI2Z3OUZR6ZHDY3XGV` (v4: v3 plus investors on Solana,
-deployed 15 December 2026 in `95c2a801c4bc138ddeb20ae03ca4641a913b76de727e940f6b6098b4b9f1c87b`). The check runner
-(`runner.mjs --loop --fund --top-up`, `NOTES` listing v3 and v4) carries the notes of both.
+The current contract is `CDQG2L4XOFILIFCJG6PJE6B23PR2XADLN6TSTBFOFGOFIFTRQZN246U3` (v5: v4 plus physical
+settlement, deployed 15 December 2026 in `65a603fe93ce28a8444ff9bc67a63983b9c86e16dc4969a6224a52ea0e64d6b8`). The check
+runner (pm2 `sn-stellar-runner`: `runner.mjs --loop --fund --top-up`, `NOTES` listing v3, v4 and v5) carries the notes
+of all three, and with `--fund` keeps each physical note's delivery reserve at what delivery would take.
+
+| v5 note | What it shows | Issued in |
+|---|---|---|
+| 1 | BTC, physical, money-back line at 100%, one check: bought on Stellar (2 units) and from Base (5 units); ended below the line and delivered BTC to both | `f654dc9f6832c9f321426b63d7ff6d05954a970045a035dde6469386061706db` |
+| 2–5 | ETH, SOL, XRP and XLM, the same terms, 2 units each bought on Stellar; all four ended below the line and delivered | `bfc1cf1c0e4c5941137d500c547391a7f001c0731f893529cd2c616e533f7942`, `55952956142d2e89938ce709438adbbb139c13078a9c1df8bf75943a8ca6266c`, `98595e456b11c5492b69000b8f5bdc0d4acbfdfaea34267a3e0d81e4f571a0ca`, `e0fa69f51046e75be72b6e3cee93ed9522d412dcf13709d8b65e555fdc5fadf4` |
+| 6 | BTC, physical, issued from the app page by a throwaway account (page-check.mjs): ended above the line, so it paid in USDC and its whole reserve went back to the issuer | `27c8be8bf826f67f6341368180e883cabfa1c043df36b3dd5cc04ed3bb36aaba` |
+| 7 | BTC, physical, book open until 29 December 2026 23:05 UTC, two daily checks: the demo note | `8766b2a9e73a8f82f6af69b6ceebfa502aeadf1609be627a102f4613175cab9d` |
+
+**Physical delivery, live (v5 notes 1 to 5, 15 December 2026).** To make an ending below the line likely within the
+hour, five notes on five underlyings were issued with the money-back line at 100% of the start price and one check
+ten minutes after it; all five ended a little below (99.81% to 99.93%), so each delivered its token instead of
+principal. The runner deposited each reserve after the start price (exactly what delivery takes) and funded the
+final payment from it.
+
+| Step | Where | Transaction |
+|---|---|---|
+| Note 1: 0.5 USDC burned on Base for 5 units, naming the Stellar account `GB22KHFIGGHXNPRUGDISJDXX6G2ERDY5ODYIIYZXXEXGUJ5K6CFAH6DI` | Base Sepolia | `0x644952a1e2c0ea4e5c131939d3a7eb8e71aae6332fd8fea20104588ee46ea0dc` |
+| The burn delivered: 5 units for the Base address (`subscribe_cctp`) | Stellar | `daf36aad710a73a47b311fadf397154f75a27a920064b2dd45f5758220a062cc` |
+| Note 1: 2 units bought on Stellar by `sn-investor` (notes 2 to 5 alike: `6ee428a7…1af0`, `5aff53a3…05a3`, `b5ec2a3f…3b48`, `a7d2604e…8ee6`) | Stellar | `9019bf99dc02ff9b467402353e1d0ad7f23c2e1a88598a6f78b60e140e6060fc` |
+| Delivery reserves deposited after the start price (notes 1 to 5) | Stellar | `9b717b87068dc4edf97f77e20d9e984c46b5e3b308ec878958f00a0754734a09`, `bfd6ab68a807eff69a014c4442516877a1617b12ea673461a9f197ee96dcb66e`, `8d753fb7e461bd1f2f777b153f6970b5fe628e754eec956907b305cc039ef5dd`, `a277f7f90176f8593dbfd1f7a0cae1c0dbcf7938b1b6cbfaf136e1165ba8d118`, `0e546ffd19e249c6c7fc97509ce15e0f2a003bc714c407efa495254ecfc86c56` |
+| Final payments funded: no USDC due, the tokens from the reserves (notes 1 to 5) | Stellar | `7706caf587df1fa54a5c7c3446bdeef09d91b26a28623e35c4f5684942476b21`, `a130caa407cf3a937d3ca52dee28c532221ce8d3de475525f726863b81f338d1`, `2e5a605c0edbad558facf32ac05aac63d9f6c5b65a8acf8d1053e9fec0a212c2`, `47e1daa3994fc35a8de64977a14aca725582d618681888a19621a274d7e3f2f8`, `641818fe10aec4f3f7073c5e11d6d741c9040fe9036cadf773d3c5bdd2b5c8eb` |
+| **The Stellar holder claims into its own account**: 44 stroops of BTC, 1,456 of ETH, 35,904 of SOL, 2,698,648 of XRP, 16,903,608 of XLM (notes 1 to 5) | Stellar | `e40cba17ba5eb99bd60e4000d984e704d11c86b2a1e763f15b32824fb2721eed`, `ecd5b0a1ad4d9b78f503248eb36b3fbca94f6e21406a4a81bebf48f8836cf79f`, `b444bebe40c6b195079527e976c5452eb15e77af2ad78720f0ec1fcfa8f1a18b`, `5de5aa7a3d5bbc5a13f040447606ad6cd3ff137f625478850f287d497b73df1d`, `2dedfdee39402e780ef16166c894f86362b4e02ea9b561b30e8e4529c8372a4a` |
+| **The Base holder's 110 stroops of BTC go to the Stellar account it named** (`claim_remote`; no USDC to burn) | Stellar | `0f582ec2238f90fbe848f11a9e5aad9ef5e594cacc482c52e7cec68adf03808f` |
+
+**From the app page (v5 note 6, page-check.mjs).** A throwaway account, signing in place of Freighter, chose "The
+asset itself" on Basics and issued the note (`27c8be8b…aaba`), bought 2 units (`7e9d6699…81f2`), added the BTC
+trustline from the note page (`89f6f3c7…0f50`) and 0.0005 BTC to the reserve (`8cf44b56…126f`). The note ended above
+its 60% line: the runner funded it in USDC (`3a3bb985…0ca3`) and the reserve went back to the issuer.
+
+The v4 contract `CAIIR3KICS2DPESJYX3Y465X6BUBPYBNSCKAISXI2Z3OUZR6ZHDY3XGV` (v3 plus investors on Solana,
+deployed 15 December 2026 in `95c2a801c4bc138ddeb20ae03ca4641a913b76de727e940f6b6098b4b9f1c87b`) keeps running:
 
 | v4 note | What it shows | Issued in |
 |---|---|---|

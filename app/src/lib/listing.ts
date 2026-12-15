@@ -9,6 +9,7 @@
  * the rate comes from the product's design (its name's "12M" and number of periods) and says so.
  */
 import { payoutMethodOf, type ProductParams } from '@sn/core';
+import { deliveredOf } from './delivered';
 
 export const ASSET_NAME: Record<string, string> = {
   ETH: 'Ethereum',
@@ -182,7 +183,7 @@ export function listingOf(p: ProductParams, s: Schedule = {}, cash = 'USDG'): Li
   let protection: string | null = null;
   if (p.productType === 'ppn') protection = `At least ${p.protectionPct ?? 100}% of your money back at the end`;
   else if (p.knockInBarrierPct)
-    protection = `Your money back if ${who} stays above ${p.knockInBarrierPct}%${p.settlement === 'physical' ? '; below it, you get the stock' : ''}`;
+    protection = `Your money back if ${who} stays above ${p.knockInBarrierPct}%${p.settlement === 'physical' ? `; below it, you get ${deliveredOf(p).short}` : ''}`;
   let early: string | null = null;
   if (p.autocallLevelPct && (p.productType === 'fcn' || p.productType === 'phoenix' || p.productType === 'snowball')) {
     const from = Math.max(1, p.autocallFromPeriod ?? 1);

@@ -10,6 +10,7 @@
 import { catalogueFeed, CHAIN_TOKENS, simulatePerf, type ProductParams, type ProductType } from '@sn/core';
 import type { NoteView } from '@sn/sdk';
 import { periods, type Schedule } from './listing';
+import { deliveredOf } from './delivered';
 
 // ---- names ------------------------------------------------------------------------------------------------------
 
@@ -151,8 +152,8 @@ function zoneText(p: ProductParams, tone: ZoneTone): string {
   switch (tone) {
     case 'loss':
       return p.productType === 'fcn' || p.productType === 'reverse-convertible'
-        ? `coupons, but at the end you share the fall${physical ? ' (paid in the stock)' : ''}`
-        : `at the end you share the fall${physical ? ' (paid in the stock)' : ''}`;
+        ? `coupons, but at the end you share the fall${physical ? ` (paid in ${deliveredOf(p).short})` : ''}`
+        : `at the end you share the fall${physical ? ` (paid in ${deliveredOf(p).short})` : ''}`;
     case 'safe':
       return p.productType === 'ppn'
         ? `${p.protectionPct ?? 100}% back at the end`
@@ -282,7 +283,7 @@ export function riskLine(p: ProductParams, cash: string): string {
   const ki = p.knockInBarrierPct;
   if (!ki) return `Payments rely on the issuer's collateral.`;
   return p.settlement === 'physical'
-    ? `If ${who} ends below ${ki}% of its starting price, you get the stock instead of your ${cash}, worth less than you paid.`
+    ? `If ${who} ends below ${ki}% of its starting price, you get ${deliveredOf(p).long} instead of your ${cash}, worth less than you paid.`
     : `If ${who} ends below ${ki}% of its starting price, you get back only what it is worth then (for example 50 per 100 if it halved).`;
 }
 
@@ -363,7 +364,7 @@ export function statusOf(o: NoteView, cash: string): { key: Calm; story: string 
   if (ki && last !== undefined && last * 100 < ki && o.params.productType !== 'ppn')
     return {
       key: 'loss',
-      story: `Ended at ${(last * 100).toFixed(1)}%, below the ${ki}% money-back line: holders got ${o.params.settlement === 'physical' ? 'the stock' : `${fmt(paid)} ${cash} per unit`}.${demo}`,
+      story: `Ended at ${(last * 100).toFixed(1)}%, below the ${ki}% money-back line: holders got ${o.params.settlement === 'physical' ? deliveredOf(o.params).long : `${fmt(paid)} ${cash} per unit`}.${demo}`,
     };
   return { key: 'matured', story: `Held to the end: holders got ${fmt(paid)} ${cash} per unit in all.${demo}` };
 }
@@ -482,7 +483,7 @@ export function playOut(p: ProductParams, perfs: number[]): Played {
           k,
           kind: 'loss',
           amount: red,
-          text: `End: ${at(k)}, below the ${p.knockInBarrierPct}% money-back line. ${who} lost ${round(100 - red)}%, so you get ${round(red)} per 100${p.settlement === 'physical' ? ', paid in the stock' : ''}.`,
+          text: `End: ${at(k)}, below the ${p.knockInBarrierPct}% money-back line. ${who} lost ${round(100 - red)}%, so you get ${round(red)} per 100${p.settlement === 'physical' ? `, paid in ${deliveredOf(p).short}` : ''}.`,
         });
       }
     }

@@ -16,6 +16,7 @@ import {
 } from '@sn/core';
 import type { NoteView } from '@sn/sdk';
 import { fmtMoney, isReceipt, lockedOn } from '../lib/format';
+import { deliveredOf } from '../lib/delivered';
 import { inTime, listingOf, PAYOUT_TEXT, SIMPLE_STATUS_LABEL, simpleStatus } from '../lib/listing';
 import { AssetStack } from './AssetIcon';
 
@@ -211,7 +212,7 @@ export function FullTerms({ o, cash, open = false }: { o: NoteView; cash: string
     rows.push([
       'Money-back line (knock-in)',
       `${p.knockInBarrierPct}% of strike`,
-      `If the price ends below this, you get back only what it is worth${p.settlement === 'physical' ? ', paid in the stock or token itself' : ''}.`,
+      `If the price ends below this, you get back only what it is worth${p.settlement === 'physical' ? `, paid in ${deliveredOf(p).short === 'the stock' ? 'the stock or token' : deliveredOf(p).short} itself` : ''}.`,
     ]);
   if (p.protectionPct)
     rows.push([

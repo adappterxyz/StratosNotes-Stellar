@@ -4,7 +4,8 @@
 > contract on Stellar testnet, collateralised in XLM that Reflector values all along (margin calls, top-ups, an exit
 > when the oracle stops), with notes that wallets on Base and Solana buy and are paid from through Circle CCTP, and
 > app pages at [`app/src/pages/Stellar*.tsx`](app/src/pages/StellarIssue.tsx) (`/app/stellar`). Contract
-> `CAIIR3KICS2DPESJYX3Y465X6BUBPYBNSCKAISXI2Z3OUZR6ZHDY3XGV` (v4); the transactions of every run are in that README.
+> `CDQG2L4XOFILIFCJG6PJE6B23PR2XADLN6TSTBFOFGOFIFTRQZN246U3` (v5, cash or physical settlement); the transactions of
+> every run are in that README.
 > Everything under `stellar/` and those pages was written from 14 December 2026; the rest of this repository is the
 > earlier notes.markets work on other chains (tag `pre-stellar-hacks`), described below.
 
