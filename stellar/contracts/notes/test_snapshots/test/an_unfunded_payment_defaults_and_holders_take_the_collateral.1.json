@@ -1,6 +1,6 @@
 {
   "generators": {
-    "address": 8,
+    "address": 9,
     "nonce": 0,
     "mux_id": 0
   },
@@ -135,6 +135,8 @@
     ],
     [],
     [],
+    [],
+    [],
     [
       [
         "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAITA4",
@@ -196,6 +198,22 @@
                     },
                     {
                       "key": {
+                        "symbol": "collateral_asset"
+                      },
+                      "val": {
+                        "symbol": "XLM"
+                      }
+                    },
+                    {
+                      "key": {
+                        "symbol": "collateral_oracle"
+                      },
+                      "val": {
+                        "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAATYON"
+                      }
+                    },
+                    {
+                      "key": {
                         "symbol": "coupon"
                       },
                       "val": {
@@ -220,10 +238,34 @@
                     },
                     {
                       "key": {
+                        "symbol": "haircut_bps"
+                      },
+                      "val": {
+                        "u32": 8000
+                      }
+                    },
+                    {
+                      "key": {
+                        "symbol": "initial_bps"
+                      },
+                      "val": {
+                        "u32": 15000
+                      }
+                    },
+                    {
+                      "key": {
                         "symbol": "issuer"
                       },
                       "val": {
                         "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAITA4"
+                      }
+                    },
+                    {
+                      "key": {
+                        "symbol": "maintenance_bps"
+                      },
+                      "val": {
+                        "u32": 12000
                       }
                     },
                     {
@@ -250,6 +292,14 @@
                       },
                       "val": {
                         "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAARQG5"
+                      }
+                    },
+                    {
+                      "key": {
+                        "symbol": "stall_after"
+                      },
+                      "val": {
+                        "u64": "3600"
                       }
                     },
                     {
@@ -706,6 +756,14 @@
                 "map": [
                   {
                     "key": {
+                      "symbol": "call_by"
+                    },
+                    "val": {
+                      "u64": "0"
+                    }
+                  },
+                  {
+                    "key": {
                       "symbol": "due_by"
                     },
                     "val": {
@@ -725,7 +783,7 @@
                       "symbol": "due_per_unit"
                     },
                     "val": {
-                      "i128": "102500000"
+                      "i128": "0"
                     }
                   },
                   {
@@ -864,6 +922,22 @@
                         },
                         {
                           "key": {
+                            "symbol": "collateral_asset"
+                          },
+                          "val": {
+                            "symbol": "XLM"
+                          }
+                        },
+                        {
+                          "key": {
+                            "symbol": "collateral_oracle"
+                          },
+                          "val": {
+                            "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAATYON"
+                          }
+                        },
+                        {
+                          "key": {
                             "symbol": "coupon"
                           },
                           "val": {
@@ -888,10 +962,34 @@
                         },
                         {
                           "key": {
+                            "symbol": "haircut_bps"
+                          },
+                          "val": {
+                            "u32": 8000
+                          }
+                        },
+                        {
+                          "key": {
+                            "symbol": "initial_bps"
+                          },
+                          "val": {
+                            "u32": 15000
+                          }
+                        },
+                        {
+                          "key": {
                             "symbol": "issuer"
                           },
                           "val": {
                             "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAITA4"
+                          }
+                        },
+                        {
+                          "key": {
+                            "symbol": "maintenance_bps"
+                          },
+                          "val": {
+                            "u32": 12000
                           }
                         },
                         {
@@ -918,6 +1016,14 @@
                           },
                           "val": {
                             "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAARQG5"
+                          }
+                        },
+                        {
+                          "key": {
+                            "symbol": "stall_after"
+                          },
+                          "val": {
+                            "u64": "3600"
                           }
                         },
                         {
@@ -1204,6 +1310,58 @@
                       },
                       "val": {
                         "u64": "1800001200"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "ext": "v0"
+        },
+        "live_until": 4095
+      },
+      {
+        "entry": {
+          "last_modified_ledger_seq": 0,
+          "data": {
+            "contract_data": {
+              "ext": "v0",
+              "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAATYON",
+              "key": {
+                "u64": "1800000000"
+              },
+              "durability": "persistent",
+              "val": {
+                "i128": "100000000000000"
+              }
+            }
+          },
+          "ext": "v0"
+        },
+        "live_until": 4095
+      },
+      {
+        "entry": {
+          "last_modified_ledger_seq": 0,
+          "data": {
+            "contract_data": {
+              "ext": "v0",
+              "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAATYON",
+              "key": "ledger_key_contract_instance",
+              "durability": "persistent",
+              "val": {
+                "contract_instance": {
+                  "executable": {
+                    "wasm": "80adeeb8d4b6e7d0d2f2ca848e4d0776ac80266b89199f13c6b3245cca76017e"
+                  },
+                  "storage": [
+                    {
+                      "key": {
+                        "symbol": "last"
+                      },
+                      "val": {
+                        "u64": "1800000000"
                       }
                     }
                   ]
@@ -1850,6 +2008,20 @@
           "ext": "v0"
         },
         "live_until": 1036800
+      },
+      {
+        "entry": {
+          "last_modified_ledger_seq": 0,
+          "data": {
+            "contract_code": {
+              "ext": "v0",
+              "hash": "80adeeb8d4b6e7d0d2f2ca848e4d0776ac80266b89199f13c6b3245cca76017e",
+              "code": "746573745f636f6e74726163745f666f725f636f6e74726163745f69645f4341414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414154594f4e"
+            }
+          },
+          "ext": "v0"
+        },
+        "live_until": 4095
       },
       {
         "entry": {

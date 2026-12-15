@@ -13,6 +13,16 @@
 //! - A payment not funded within the grace period lets anyone call `default`: the collateral and any unclaimed
 //!   proceeds then belong to the holders, unit for unit.
 //!
+//! The collateral is valued as the engine values it on the other notes.markets chains: its oracle price, less a
+//! haircut, against the principal the note owes. It must cover `initial_bps` of the principal at issue (for the
+//! whole cap) and whenever the issuer takes some back; under `maintenance_bps` anyone can open a margin call
+//! (`margin_call`). The issuer, or anyone, adds collateral with `top_up`; a call still uncovered when its grace
+//! period ends lets anyone declare the default.
+//!
+//! If the oracle stops publishing, a check cannot run. Once a check has waited `stall_after` seconds past its time
+//! without a price, anyone can `unwind` the note: the issuer owes the principal within the grace period, and the
+//! note is redeemed when it pays or defaults when it does not.
+//!
 //! Investors on other chains reach a note through Circle's CCTP (module `cctp`): `subscribe_cctp` takes the
 //! attested message of a USDC burn on their chain, has Circle's forwarder mint the USDC here, and gives the units
 //! to the address that burned, keyed by its chain. `claim_remote` burns what the note pays that holder back to the
@@ -49,6 +59,7 @@ pub trait Oracle {
     /// The price recorded for the period that contains `timestamp`, if the oracle still keeps it.
     fn price(env: Env, asset: Asset, timestamp: u64) -> Option<PriceData>;
     fn lastprice(env: Env, asset: Asset) -> Option<PriceData>;
+    fn decimals(env: Env) -> u32;
 }
 
 pub const BPS: i128 = 10_000;
@@ -65,6 +76,12 @@ pub const REDEEMED: u32 = 2;
 pub const DEFAULTED: u32 = 3;
 /// Nothing was sold by the strike time: the collateral went back to the issuer.
 pub const CANCELLED: u32 = 4;
+/// The oracle stopped: the issuer owes the principal by `due_by` (`unwind`).
+pub const UNWINDING: u32 = 5;
+
+/// Why a note defaulted.
+pub const MISSED_PAYMENT: u32 = 1;
+pub const MARGIN_CALL: u32 = 2;
 
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -92,8 +109,19 @@ pub struct Terms {
     pub autocall_bps: u32,
     /// At maturity: at or above this level the principal is paid in full, below it in proportion to the price.
     pub barrier_bps: u32,
-    /// Seconds the issuer has to fund a payment after its check.
+    /// Seconds the issuer has to fund a payment after its check, or to cover a margin call.
     pub grace: u64,
+    /// The oracle that prices the collateral, and the collateral's symbol there (Reflector: `XLM`).
+    pub collateral_oracle: Address,
+    pub collateral_asset: Symbol,
+    /// The share of the collateral's price it counts for (8000: 80%).
+    pub haircut_bps: u32,
+    /// Coverage, after the haircut, as a share of the principal: required at issue and to take collateral back
+    /// (`initial_bps`), and below which a margin call can open (`maintenance_bps`).
+    pub initial_bps: u32,
+    pub maintenance_bps: u32,
+    /// Seconds a check may wait for its price before anyone can unwind the note.
+    pub stall_after: u64,
 }
 
 #[contracttype]
@@ -120,6 +148,22 @@ pub struct Note {
     /// The last price a check read, and its oracle time.
     pub last_price: i128,
     pub last_price_time: u64,
+    /// An open margin call must be covered by this time (0: none open).
+    pub call_by: u64,
+}
+
+/// The collateral against the principal, in cash: what it counts for after the haircut, and what the two
+/// coverage levels require now (for the units sold; before the strike, the initial level is for the whole cap).
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Coverage {
+    pub value: i128,
+    pub initial: i128,
+    pub maintenance: i128,
+    /// The collateral's price and its oracle time.
+    pub price: i128,
+    pub price_time: u64,
+    pub call_by: u64,
 }
 
 /// Who holds units: an address on Stellar, or an address on another chain, by its CCTP domain.
@@ -191,6 +235,14 @@ pub enum Error {
     NotForUs = 17,
     AlreadyCredited = 18,
     MintMismatch = 19,
+    /// The collateral covers what is asked: no margin call, or no default for one.
+    Covered = 20,
+    /// The collateral would not cover the initial level.
+    Undercovered = 21,
+    /// A margin call is open.
+    CallOpen = 22,
+    /// The check is not overdue, or its price is there: run `observe`.
+    NotStalled = 23,
 }
 
 #[contractevent(topics = ["issued"], data_format = "map")]
@@ -240,6 +292,44 @@ pub struct Defaulted {
     pub id: u32,
     pub owed_per_unit: i128,
     pub collateral: i128,
+    /// MISSED_PAYMENT or MARGIN_CALL.
+    pub reason: u32,
+}
+
+#[contractevent(topics = ["margin_call"], data_format = "map")]
+pub struct MarginCalled {
+    #[topic]
+    pub id: u32,
+    pub value: i128,
+    pub required: i128,
+    pub call_by: u64,
+}
+
+#[contractevent(topics = ["margin_cured"], data_format = "map")]
+pub struct MarginCured {
+    #[topic]
+    pub id: u32,
+    pub value: i128,
+    pub required: i128,
+}
+
+#[contractevent(topics = ["collateral"], data_format = "map")]
+pub struct CollateralMoved {
+    #[topic]
+    pub id: u32,
+    /// Added (positive) or taken back by the issuer (negative), and the amount now locked.
+    pub change: i128,
+    pub locked: i128,
+}
+
+#[contractevent(topics = ["unwound"], data_format = "map")]
+pub struct Unwound {
+    #[topic]
+    pub id: u32,
+    /// The check that found no price.
+    pub check: u32,
+    pub due_per_unit: i128,
+    pub due_by: u64,
 }
 
 #[contractevent(topics = ["claimed"], data_format = "map")]
@@ -325,6 +415,13 @@ fn save_position(env: &Env, id: u32, holder: &Holder, p: &Position) {
 /// The underlying's price for the check scheduled at `at`: the one the oracle recorded for that time, or, when it
 /// no longer keeps it, its latest price if that is from `at` or later and no older than MAX_PRICE_AGE.
 fn price_at(env: &Env, terms: &Terms, at: u64) -> PriceData {
+    match read_price_at(env, terms, at) {
+        Ok(p) => p,
+        Err(e) => panic_with_error!(env, e),
+    }
+}
+
+fn read_price_at(env: &Env, terms: &Terms, at: u64) -> Result<PriceData, Error> {
     let oracle = OracleClient::new(env, &terms.oracle);
     let asset = Asset::Other(terms.underlying.clone());
     let now = env.ledger().timestamp();
@@ -332,14 +429,84 @@ fn price_at(env: &Env, terms: &Terms, at: u64) -> PriceData {
         Some(p) => p,
         None => match oracle.lastprice(&asset) {
             Some(p) if p.timestamp >= at && now.saturating_sub(p.timestamp) <= MAX_PRICE_AGE => p,
-            Some(_) => panic_with_error!(env, Error::StalePrice),
-            None => panic_with_error!(env, Error::NoPrice),
+            Some(_) => return Err(Error::StalePrice),
+            None => return Err(Error::NoPrice),
         },
     };
     if p.price <= 0 {
-        panic_with_error!(env, Error::NoPrice);
+        return Err(Error::NoPrice);
     }
-    p
+    Ok(p)
+}
+
+/// The collateral's latest price, if it is no older than MAX_PRICE_AGE.
+fn collateral_price(env: &Env, terms: &Terms) -> Result<PriceData, Error> {
+    let oracle = OracleClient::new(env, &terms.collateral_oracle);
+    match oracle.lastprice(&Asset::Other(terms.collateral_asset.clone())) {
+        Some(p) if p.price > 0 && env.ledger().timestamp().saturating_sub(p.timestamp) <= MAX_PRICE_AGE => Ok(p),
+        Some(_) => Err(Error::StalePrice),
+        None => Err(Error::NoPrice),
+    }
+}
+
+fn pow10(n: u32) -> i128 {
+    10i128.pow(n)
+}
+
+/// What `amount` of collateral counts for in cash at `price`, after the haircut.
+fn collateral_value(env: &Env, terms: &Terms, amount: i128, price: i128) -> i128 {
+    let price_decimals = OracleClient::new(env, &terms.collateral_oracle).decimals();
+    let cash_decimals = token::Client::new(env, &terms.cash).decimals();
+    let coll_decimals = token::Client::new(env, &terms.collateral).decimals();
+    amount * price / pow10(price_decimals) * pow10(cash_decimals) / pow10(coll_decimals) * terms.haircut_bps as i128
+        / BPS
+}
+
+/// The principal coverage is measured against: the units sold, or the whole cap before the strike for the
+/// initial level.
+fn principal(note: &Note, whole_cap: bool) -> i128 {
+    let units = if whole_cap { note.terms.cap } else { note.sold };
+    note.terms.unit_price * units as i128
+}
+
+fn coverage_of(env: &Env, note: &Note) -> Result<Coverage, Error> {
+    let p = collateral_price(env, &note.terms)?;
+    let base = principal(note, false);
+    Ok(Coverage {
+        value: collateral_value(env, &note.terms, note.terms.collateral_amount, p.price),
+        initial: principal(note, note.status == OPEN) * note.terms.initial_bps as i128 / BPS,
+        maintenance: base * note.terms.maintenance_bps as i128 / BPS,
+        price: p.price,
+        price_time: p.timestamp,
+        call_by: note.call_by,
+    })
+}
+
+/// Open a margin call when the collateral is under the maintenance level (if its price can be read).
+fn call_if_short(env: &Env, id: u32, note: &mut Note) {
+    if note.call_by != 0 || note.status != LIVE {
+        return;
+    }
+    if let Ok(c) = coverage_of(env, note) {
+        if c.value < c.maintenance {
+            note.call_by = env.ledger().timestamp() + note.terms.grace;
+            MarginCalled { id, value: c.value, required: c.maintenance, call_by: note.call_by }.publish(env);
+        }
+    }
+}
+
+/// The holders take the note over: the collateral and the proceeds the issuer left are theirs.
+fn declare_default(env: &Env, id: u32, note: &mut Note, reason: u32) {
+    let owed_per_unit = note.due_per_unit;
+    let per_unit = note.proceeds / note.sold as i128;
+    note.paid_per_unit += per_unit;
+    note.proceeds -= per_unit * note.sold as i128;
+    note.pending = false;
+    note.due_per_unit = 0;
+    note.call_by = 0;
+    note.status = DEFAULTED;
+    save(env, id, note);
+    Defaulted { id, owed_per_unit, collateral: note.terms.collateral_amount, reason }.publish(env);
 }
 
 /// What a holder of `units` can claim now: cash, and collateral after a default.
@@ -397,7 +564,12 @@ impl Notes {
             && terms.barrier_bps as i128 <= BPS
             && terms.coupon_barrier_bps as i128 <= 10 * BPS
             && terms.autocall_bps as i128 <= 10 * BPS
-            && terms.cash != terms.collateral;
+            && terms.cash != terms.collateral
+            && terms.haircut_bps > 0
+            && terms.haircut_bps as i128 <= BPS
+            && terms.maintenance_bps > 0
+            && terms.initial_bps >= terms.maintenance_bps
+            && terms.stall_after > 0;
         let mut before = terms.strike_at;
         for t in terms.observations.iter() {
             ok = ok && t > before;
@@ -405,6 +577,15 @@ impl Notes {
         }
         if !ok {
             panic_with_error!(&env, Error::BadTerms);
+        }
+        // The collateral must cover the initial level for every unit the note may sell.
+        let p = match collateral_price(&env, &terms) {
+            Ok(p) => p,
+            Err(e) => panic_with_error!(&env, e),
+        };
+        let required = terms.unit_price * terms.cap as i128 * terms.initial_bps as i128 / BPS;
+        if collateral_value(&env, &terms, terms.collateral_amount, p.price) < required {
+            panic_with_error!(&env, Error::Undercovered);
         }
         token::Client::new(&env, &terms.collateral).transfer(
             &terms.issuer,
@@ -436,6 +617,7 @@ impl Notes {
             proceeds: 0,
             last_price: 0,
             last_price_time: 0,
+            call_by: 0,
         };
         save(&env, id, &note);
         id
@@ -487,8 +669,9 @@ impl Notes {
         note.last_price = p.price;
         note.last_price_time = p.timestamp;
         note.status = LIVE;
-        save(&env, id, &note);
         Fixed { id, check: 0, price: p.price, price_time: p.timestamp, due_per_unit: 0, redeems: false }.publish(&env);
+        call_if_short(&env, id, &mut note);
+        save(&env, id, &note);
     }
 
     /// Anyone, from a check's time: read the price and record what the note owes per unit. A check that owes
@@ -531,8 +714,11 @@ impl Notes {
             note.due_by = now + t.grace;
             note.pending = true;
         }
-        save(&env, id, &note);
         Fixed { id, check, price: p.price, price_time: p.timestamp, due_per_unit: due, redeems }.publish(&env);
+        if !redeems {
+            call_if_short(&env, id, &mut note);
+        }
+        save(&env, id, &note);
     }
 
     /// Pay what the last check found due: from the issuer's unclaimed proceeds first, the rest from `payer` (who
@@ -540,7 +726,7 @@ impl Notes {
     pub fn fund(env: Env, id: u32, payer: Address) {
         payer.require_auth();
         let mut note = load(&env, id);
-        if note.status != LIVE || !note.pending {
+        if (note.status != LIVE && note.status != UNWINDING) || !note.pending {
             panic_with_error!(&env, Error::NothingPending);
         }
         let total = note.due_per_unit * note.sold as i128;
@@ -555,6 +741,7 @@ impl Notes {
         note.pending = false;
         if note.due_final {
             note.status = REDEEMED;
+            note.call_by = 0;
             token::Client::new(&env, &note.terms.collateral).transfer(
                 &env.current_contract_address(),
                 &note.terms.issuer,
@@ -567,24 +754,148 @@ impl Notes {
         Funded { id, from_proceeds, from_payer, status: note.status }.publish(&env);
     }
 
-    /// Anyone, once a payment is past its grace period: the note defaults. The collateral and any proceeds the
-    /// issuer had not taken belong to the holders, unit for unit.
+    /// Anyone, once a payment is past its grace period, or a margin call is past its grace period with the
+    /// collateral still under the maintenance level: the note defaults. The collateral and any proceeds the issuer
+    /// had not taken belong to the holders, unit for unit.
     pub fn default(env: Env, id: u32) {
         let mut note = load(&env, id);
-        if note.status != LIVE || !note.pending {
-            panic_with_error!(&env, Error::NothingPending);
+        let now = env.ledger().timestamp();
+        if (note.status == LIVE || note.status == UNWINDING) && note.pending && now > note.due_by {
+            declare_default(&env, id, &mut note, MISSED_PAYMENT);
+            return;
         }
-        if env.ledger().timestamp() <= note.due_by {
+        if note.status == LIVE && note.call_by != 0 {
+            if now <= note.call_by {
+                panic_with_error!(&env, Error::NotLate);
+            }
+            let c = match coverage_of(&env, &note) {
+                Ok(c) => c,
+                Err(e) => panic_with_error!(&env, e),
+            };
+            if c.value >= c.maintenance {
+                panic_with_error!(&env, Error::Covered);
+            }
+            declare_default(&env, id, &mut note, MARGIN_CALL);
+            return;
+        }
+        if (note.status == LIVE || note.status == UNWINDING) && note.pending {
             panic_with_error!(&env, Error::NotLate);
         }
-        let owed_per_unit = note.due_per_unit;
-        let per_unit = note.proceeds / note.sold as i128;
-        note.paid_per_unit += per_unit;
-        note.proceeds -= per_unit * note.sold as i128;
-        note.pending = false;
-        note.status = DEFAULTED;
+        panic_with_error!(&env, Error::NothingPending);
+    }
+
+    /// Anyone: value the collateral now. Under the maintenance level with no call open, a margin call opens (the
+    /// issuer has the grace period to cover it); covered with a call open, the call ends. Returns whether a call
+    /// is open afterwards.
+    pub fn margin_call(env: Env, id: u32) -> bool {
+        let mut note = load(&env, id);
+        if note.status != LIVE {
+            panic_with_error!(&env, Error::WrongStatus);
+        }
+        let c = match coverage_of(&env, &note) {
+            Ok(c) => c,
+            Err(e) => panic_with_error!(&env, e),
+        };
+        let short = c.value < c.maintenance;
+        match (short, note.call_by != 0) {
+            (true, false) => {
+                note.call_by = env.ledger().timestamp() + note.terms.grace;
+                MarginCalled { id, value: c.value, required: c.maintenance, call_by: note.call_by }.publish(&env);
+            }
+            (true, true) => panic_with_error!(&env, Error::CallOpen),
+            (false, true) => {
+                note.call_by = 0;
+                MarginCured { id, value: c.value, required: c.maintenance }.publish(&env);
+            }
+            (false, false) => panic_with_error!(&env, Error::Covered),
+        }
         save(&env, id, &note);
-        Defaulted { id, owed_per_unit, collateral: note.terms.collateral_amount }.publish(&env);
+        short
+    }
+
+    /// Add collateral to a note (`from` signs and pays), while it is open, live or unwinding. A margin call the
+    /// addition covers ends.
+    pub fn top_up(env: Env, id: u32, from: Address, amount: i128) {
+        from.require_auth();
+        let mut note = load(&env, id);
+        if note.status != OPEN && note.status != LIVE && note.status != UNWINDING {
+            panic_with_error!(&env, Error::WrongStatus);
+        }
+        if amount <= 0 {
+            panic_with_error!(&env, Error::BadAmount);
+        }
+        token::Client::new(&env, &note.terms.collateral).transfer(&from, &env.current_contract_address(), &amount);
+        note.terms.collateral_amount += amount;
+        CollateralMoved { id, change: amount, locked: note.terms.collateral_amount }.publish(&env);
+        if note.call_by != 0 {
+            if let Ok(c) = coverage_of(&env, &note) {
+                if c.value >= c.maintenance {
+                    note.call_by = 0;
+                    MarginCured { id, value: c.value, required: c.maintenance }.publish(&env);
+                }
+            }
+        }
+        save(&env, id, &note);
+    }
+
+    /// The issuer takes back collateral above the initial level, while the note is open or live, with no margin
+    /// call open and no payment waiting.
+    pub fn withdraw_collateral(env: Env, id: u32, amount: i128) {
+        let mut note = load(&env, id);
+        note.terms.issuer.require_auth();
+        if note.status != OPEN && note.status != LIVE {
+            panic_with_error!(&env, Error::WrongStatus);
+        }
+        if note.call_by != 0 {
+            panic_with_error!(&env, Error::CallOpen);
+        }
+        if note.pending {
+            panic_with_error!(&env, Error::PaymentPending);
+        }
+        if amount <= 0 || amount >= note.terms.collateral_amount {
+            panic_with_error!(&env, Error::BadAmount);
+        }
+        note.terms.collateral_amount -= amount;
+        let c = match coverage_of(&env, &note) {
+            Ok(c) => c,
+            Err(e) => panic_with_error!(&env, e),
+        };
+        if c.value < c.initial {
+            panic_with_error!(&env, Error::Undercovered);
+        }
+        token::Client::new(&env, &note.terms.collateral).transfer(
+            &env.current_contract_address(),
+            &note.terms.issuer,
+            &amount,
+        );
+        save(&env, id, &note);
+        CollateralMoved { id, change: -amount, locked: note.terms.collateral_amount }.publish(&env);
+    }
+
+    /// Anyone, when the next check has waited `stall_after` seconds past its time and the oracle still has no
+    /// price for it: the note unwinds. The issuer owes the principal of every unit within the grace period; paid
+    /// (`fund`), the note is redeemed and the collateral returned; unpaid, anyone can declare the default.
+    pub fn unwind(env: Env, id: u32) {
+        let mut note = load(&env, id);
+        if note.status != LIVE {
+            panic_with_error!(&env, Error::WrongStatus);
+        }
+        if note.pending {
+            panic_with_error!(&env, Error::PaymentPending);
+        }
+        let at = note.terms.observations.get_unchecked(note.next);
+        let now = env.ledger().timestamp();
+        if now < at + note.terms.stall_after || read_price_at(&env, &note.terms, at).is_ok() {
+            panic_with_error!(&env, Error::NotStalled);
+        }
+        note.status = UNWINDING;
+        note.call_by = 0;
+        note.due_per_unit = note.terms.unit_price;
+        note.due_final = true;
+        note.due_by = now + note.terms.grace;
+        note.pending = true;
+        save(&env, id, &note);
+        Unwound { id, check: note.next + 1, due_per_unit: note.due_per_unit, due_by: note.due_by }.publish(&env);
     }
 
     /// Anyone: pay `holder` what note `id` owes them: cash paid since their last claim, and after a default their
@@ -620,6 +931,9 @@ impl Notes {
         if note.status != LIVE && note.status != REDEEMED {
             panic_with_error!(&env, Error::WrongStatus);
         }
+        if note.call_by != 0 {
+            panic_with_error!(&env, Error::CallOpen);
+        }
         let amount = note.proceeds;
         if amount == 0 {
             panic_with_error!(&env, Error::NothingToClaim);
@@ -645,6 +959,14 @@ impl Notes {
 
     pub fn position(env: Env, id: u32, holder: Holder) -> Position {
         position(&env, id, &holder)
+    }
+
+    /// The collateral against the principal now (fails while the collateral's price is missing or stale).
+    pub fn coverage(env: Env, id: u32) -> Coverage {
+        match coverage_of(&env, &load(&env, id)) {
+            Ok(c) => c,
+            Err(e) => panic_with_error!(&env, e),
+        }
     }
 
     /// What `holder` can claim from note `id` now: (cash, collateral).

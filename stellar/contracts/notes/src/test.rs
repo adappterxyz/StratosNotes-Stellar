@@ -30,6 +30,9 @@ impl MockOracle {
         let t: u64 = env.storage().instance().get(&symbol_short!("last"))?;
         env.storage().persistent().get::<_, i128>(&t).map(|price| PriceData { price, timestamp: t })
     }
+    pub fn decimals(_env: Env) -> u32 {
+        14
+    }
 }
 
 const T0: u64 = 1_800_000_000; // a multiple of 300
@@ -41,6 +44,8 @@ struct World<'a> {
     env: Env,
     notes: NotesClient<'a>,
     oracle: MockOracleClient<'a>,
+    /// Prices the collateral (XLM).
+    xlm_oracle: MockOracleClient<'a>,
     cash: TokenClient<'a>,
     collateral: TokenClient<'a>,
     issuer: Address,
@@ -64,7 +69,10 @@ fn world<'a>() -> World<'a> {
     StellarAssetClient::new(&env, &coll_id).mint(&issuer, &(100_000 * XLM));
     let notes = NotesClient::new(&env, &env.register(Notes, (None::<CctpConfig>,)));
     let oracle = MockOracleClient::new(&env, &env.register(MockOracle, ()));
+    let xlm_oracle = MockOracleClient::new(&env, &env.register(MockOracle, ()));
+    xlm_oracle.set(&T0, &PX);
     World {
+        xlm_oracle,
         cash: TokenClient::new(&env, &cash_id),
         collateral: TokenClient::new(&env, &coll_id),
         env,
@@ -77,7 +85,9 @@ fn world<'a>() -> World<'a> {
 }
 
 /// 10 USDC a unit, 100 units, three checks 10 minutes apart, 0.25 USDC coupon at or above 70%, early call at 100%,
-/// principal protected down to 60%, 5 minutes to fund, 5,000 XLM locked.
+/// principal protected down to 60%, 5 minutes to fund or to cover a margin call, 5,000 XLM locked at 1.0 USD,
+/// counted at 80%, 150% of the principal required at issue and 120% to stay clear of a margin call, an hour for a
+/// missing price before the note can unwind.
 fn terms(w: &World) -> Terms {
     Terms {
         issuer: w.issuer.clone(),
@@ -95,6 +105,12 @@ fn terms(w: &World) -> Terms {
         autocall_bps: 10_000,
         barrier_bps: 6_000,
         grace: 300,
+        collateral_oracle: w.xlm_oracle.address.clone(),
+        collateral_asset: symbol_short!("XLM"),
+        haircut_bps: 8_000,
+        initial_bps: 15_000,
+        maintenance_bps: 12_000,
+        stall_after: 3_600,
     }
 }
 
@@ -312,4 +328,203 @@ fn without_the_scheduled_price_only_a_fresh_latest_price_is_used() {
     w.env.ledger().set_timestamp(T0 + 1500 + 900);
     w.notes.observe(&id);
     assert_eq!(w.notes.note(&id).last_price, PX * 8 / 10);
+}
+
+/// The contract error a call failed with.
+fn code<T, C>(r: Result<T, Result<soroban_sdk::Error, C>>) -> soroban_sdk::Error {
+    match r {
+        Err(Ok(e)) => e,
+        _ => panic!("the call did not fail with a contract error"),
+    }
+}
+
+fn err(e: Error) -> soroban_sdk::Error {
+    soroban_sdk::Error::from_contract_error(e as u32)
+}
+
+/// Move the clock to `t` and publish XLM's price then.
+fn xlm_at(w: &World, t: u64, price: i128) {
+    w.env.ledger().set_timestamp(t);
+    w.xlm_oracle.set(&t, &price);
+}
+
+#[test]
+fn issue_needs_the_initial_coverage_for_the_whole_cap() {
+    let w = world();
+    // 1,000 USDC of principal at 150%: 1,500 USDC; 5,000 XLM at 1.0 counts for 4,000.
+    let mut t = terms(&w);
+    t.collateral_amount = 1_874 * XLM; // 1,499.2 after the haircut
+    assert_eq!(code(w.notes.try_issue(&t)), err(Error::Undercovered));
+    t.collateral_amount = 1_875 * XLM;
+    w.notes.issue(&t);
+    // Coverage terms that make no sense are refused.
+    for f in [
+        |t: &mut Terms| t.haircut_bps = 0,
+        |t: &mut Terms| t.haircut_bps = 10_001,
+        |t: &mut Terms| t.maintenance_bps = 0,
+        |t: &mut Terms| t.initial_bps = 11_000,
+        |t: &mut Terms| t.stall_after = 0,
+    ] {
+        let mut t = terms(&w);
+        f(&mut t);
+        assert_eq!(code(w.notes.try_issue(&t)), err(Error::BadTerms));
+    }
+    // No issue without a fresh price for the collateral.
+    w.env.ledger().set_timestamp(T0 + 901);
+    let mut t = terms(&w);
+    t.strike_at = T0 + 1500;
+    t.observations = vec![&w.env, T0 + 2100];
+    assert_eq!(code(w.notes.try_issue(&t)), err(Error::StalePrice));
+}
+
+#[test]
+fn coverage_is_the_collateral_after_the_haircut_against_the_principal() {
+    let w = world();
+    let id = w.notes.issue(&terms(&w));
+    w.notes.subscribe(&id, &w.alice, &30);
+    let c = w.notes.coverage(&id);
+    // Before the strike the initial level is for the whole cap; maintenance is for what is sold.
+    assert_eq!((c.value, c.initial, c.maintenance), (4_000 * USDC, 1_500 * USDC, 360 * USDC));
+    xlm_at(&w, T0 + 300, PX / 4);
+    assert_eq!(w.notes.coverage(&id).value, 1_000 * USDC);
+    w.env.ledger().set_timestamp(T0 + 300 + 901);
+    assert_eq!(code(w.notes.try_coverage(&id)), err(Error::StalePrice));
+}
+
+#[test]
+fn a_margin_call_is_covered_by_a_top_up() {
+    let w = world();
+    let id = live(&w); // 40 units: 400 USDC of principal, 480 to stay clear
+    assert_eq!(w.notes.try_margin_call(&id), Err(Ok(soroban_sdk::Error::from_contract_error(Error::Covered as u32))));
+    // XLM falls to 0.10: 5,000 XLM count for 400 USDC.
+    xlm_at(&w, T0 + 900, PX / 10);
+    assert!(w.notes.margin_call(&id));
+    assert_eq!(w.notes.note(&id).call_by, T0 + 1200);
+    assert_eq!(w.notes.try_margin_call(&id), Err(Ok(soroban_sdk::Error::from_contract_error(Error::CallOpen as u32))));
+    // While the call is open the issuer cannot take the proceeds or any collateral, and there is no default yet.
+    assert_eq!(w.notes.try_take_proceeds(&id), Err(Ok(soroban_sdk::Error::from_contract_error(Error::CallOpen as u32))));
+    assert_eq!(code(w.notes.try_withdraw_collateral(&id, &XLM)), err(Error::CallOpen));
+    assert_eq!(code(w.notes.try_default(&id)), err(Error::NotLate));
+    // 1,000 XLM more: 6,000 count for 480, the maintenance level. The call ends.
+    w.notes.top_up(&id, &w.issuer, &(1_000 * XLM));
+    let n = w.notes.note(&id);
+    assert_eq!((n.call_by, n.terms.collateral_amount), (0, 6_000 * XLM));
+    assert_eq!(w.collateral.balance(&w.notes.address), 6_000 * XLM);
+    xlm_at(&w, T0 + 1300, PX / 10);
+    assert_eq!(code(w.notes.try_default(&id)), err(Error::NothingPending));
+}
+
+#[test]
+fn a_call_ends_when_the_price_recovers() {
+    let w = world();
+    let id = live(&w);
+    xlm_at(&w, T0 + 900, PX / 10);
+    w.notes.margin_call(&id);
+    xlm_at(&w, T0 + 1000, PX);
+    assert!(!w.notes.margin_call(&id));
+    assert_eq!(w.notes.note(&id).call_by, 0);
+}
+
+#[test]
+fn an_uncovered_call_defaults_and_holders_take_the_collateral() {
+    let w = world();
+    let id = live(&w);
+    w.notes.take_proceeds(&id);
+    xlm_at(&w, T0 + 900, PX / 10);
+    w.notes.margin_call(&id);
+    // Past the call's grace period, still short: anyone declares the default.
+    xlm_at(&w, T0 + 1201, PX / 10);
+    w.notes.default(&id);
+    assert_eq!(w.notes.note(&id).status, DEFAULTED);
+    assert_eq!(w.notes.claim(&id, &w.alice), (0, 3_750 * XLM));
+    assert_eq!(w.notes.claim(&id, &w.bob), (0, 1_250 * XLM));
+}
+
+#[test]
+fn a_call_past_its_time_with_the_price_back_does_not_default() {
+    let w = world();
+    let id = live(&w);
+    xlm_at(&w, T0 + 900, PX / 10);
+    w.notes.margin_call(&id);
+    xlm_at(&w, T0 + 1500, PX);
+    assert_eq!(code(w.notes.try_default(&id)), err(Error::Covered));
+    // Nor without a fresh price for the collateral.
+    w.env.ledger().set_timestamp(T0 + 1500 + 901);
+    assert_eq!(code(w.notes.try_default(&id)), err(Error::StalePrice));
+}
+
+#[test]
+fn the_strike_opens_a_call_when_the_collateral_is_already_short() {
+    let w = world();
+    let id = w.notes.issue(&terms(&w));
+    w.notes.subscribe(&id, &w.alice, &30);
+    w.notes.subscribe(&id, &w.bob, &10);
+    xlm_at(&w, T0 + 600, PX / 20);
+    w.oracle.set(&(T0 + 600), &PX);
+    w.notes.fix_strike(&id);
+    let n = w.notes.note(&id);
+    assert_eq!((n.status, n.call_by), (LIVE, T0 + 900));
+}
+
+#[test]
+fn the_issuer_takes_back_only_collateral_above_the_initial_level() {
+    let w = world();
+    let id = live(&w); // 400 USDC of principal: 600 at 150%, 750 XLM at 1.0 after the haircut
+    xlm_at(&w, T0 + 700, PX);
+    assert_eq!(code(w.notes.try_withdraw_collateral(&id, &(4_251 * XLM))), err(Error::Undercovered));
+    w.notes.withdraw_collateral(&id, &(4_250 * XLM));
+    assert_eq!(w.notes.note(&id).terms.collateral_amount, 750 * XLM);
+    assert_eq!(w.collateral.balance(&w.issuer), 100_000 * XLM - 750 * XLM);
+    assert_eq!(code(w.notes.try_withdraw_collateral(&id, &(750 * XLM))), err(Error::BadAmount));
+}
+
+#[test]
+fn before_the_strike_the_initial_level_is_for_the_whole_cap() {
+    let w = world();
+    let id = w.notes.issue(&terms(&w)); // 1,000 USDC cap: 1,500 at 150%, 1,875 XLM
+    assert_eq!(code(w.notes.try_withdraw_collateral(&id, &(3_126 * XLM))), err(Error::Undercovered));
+    w.notes.withdraw_collateral(&id, &(3_125 * XLM));
+}
+
+#[test]
+fn a_check_with_no_price_for_long_lets_anyone_unwind_and_the_issuer_repays() {
+    let w = world();
+    let id = live(&w);
+    w.notes.take_proceeds(&id);
+    // The oracle stops before check 1 (T0 + 1200).
+    w.env.ledger().set_timestamp(T0 + 1200 + 3_599);
+    assert_eq!(code(w.notes.try_unwind(&id)), err(Error::NotStalled));
+    w.env.ledger().set_timestamp(T0 + 1200 + 3_600);
+    w.notes.unwind(&id);
+    let n = w.notes.note(&id);
+    assert_eq!((n.status, n.due_per_unit, n.due_final, n.due_by), (UNWINDING, 10 * USDC, true, T0 + 4_800 + 300));
+    assert_eq!(code(w.notes.try_observe(&id)), err(Error::WrongStatus));
+    assert_eq!(code(w.notes.try_take_proceeds(&id)), err(Error::WrongStatus));
+    // The issuer repays the principal: redeemed, collateral back.
+    w.notes.fund(&id, &w.issuer);
+    assert_eq!(w.notes.note(&id).status, REDEEMED);
+    assert_eq!(w.collateral.balance(&w.issuer), 100_000 * XLM);
+    assert_eq!(w.notes.claim(&id, &w.alice), (300 * USDC, 0));
+}
+
+#[test]
+fn an_unwind_the_issuer_does_not_pay_defaults() {
+    let w = world();
+    let id = live(&w);
+    w.notes.take_proceeds(&id);
+    w.env.ledger().set_timestamp(T0 + 4_800);
+    w.notes.unwind(&id);
+    w.env.ledger().set_timestamp(T0 + 5_101);
+    w.notes.default(&id);
+    assert_eq!(w.notes.note(&id).status, DEFAULTED);
+    assert_eq!(w.notes.claim(&id, &w.bob), (0, 1_250 * XLM));
+}
+
+#[test]
+fn a_check_whose_price_is_there_cannot_be_unwound() {
+    let w = world();
+    let id = live(&w);
+    w.oracle.set(&(T0 + 1200), &PX);
+    w.env.ledger().set_timestamp(T0 + 1200 + 3_600);
+    assert_eq!(code(w.notes.try_unwind(&id)), err(Error::NotStalled));
 }

@@ -130,6 +130,8 @@ struct World<'a> {
     env: Env,
     notes: NotesClient<'a>,
     oracle: MockOracleClient<'a>,
+    #[allow(dead_code)]
+    xlm_oracle: MockOracleClient<'a>,
     usdc: TokenClient<'a>,
     xlm: TokenClient<'a>,
     transmitter: MockTransmitterClient<'a>,
@@ -182,7 +184,10 @@ fn world<'a>() -> World<'a> {
     };
     let notes = NotesClient::new(&env, &env.register(Notes, (Some(cfg),)));
     let oracle = MockOracleClient::new(&env, &env.register(MockOracle, ()));
+    let xlm_oracle = MockOracleClient::new(&env, &env.register(MockOracle, ()));
+    xlm_oracle.set(&T0, &PX);
     World {
+        xlm_oracle,
         usdc: TokenClient::new(&env, &usdc_id),
         xlm: TokenClient::new(&env, &xlm_id),
         env,
@@ -214,6 +219,12 @@ fn issue(w: &World) -> u32 {
         autocall_bps: 20_000,
         barrier_bps: 6_000,
         grace: 300,
+        collateral_oracle: w.xlm_oracle.address.clone(),
+        collateral_asset: symbol_short!("XLM"),
+        haircut_bps: 8_000,
+        initial_bps: 15_000,
+        maintenance_bps: 12_000,
+        stall_after: 3_600,
     })
 }
 
