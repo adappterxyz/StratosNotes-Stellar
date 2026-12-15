@@ -30,8 +30,6 @@ for (let s = 0; s <= 4; s++) {
   await page.goto(`${APP}/issue?chain=robinhood-testnet&product=phoenix&step=${s}`);
   await shot(`main-step-${s}`);
 }
-await page.goto(`${APP}/issue`);
-await shot('issue-chooser');
 await page.goto(`${APP}/stellar`);
 await page.waitForSelector('[data-stellar-note]', { timeout: 60_000 }).catch(() => {});
 await shot('stellar-list');
