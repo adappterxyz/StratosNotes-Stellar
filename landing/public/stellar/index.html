@@ -54,7 +54,17 @@ input.addr { flex: 1 1 280px; }
 .tag { display: inline-block; padding: 3px 9px; border-radius: 999px; font-family: var(--font-mono); font-size: 11px; letter-spacing: .05em; text-transform: uppercase; background: var(--off-wash); color: var(--slate); }
 .tag.open, .tag.live { background: var(--signal-wash); color: var(--signal-ink); }
 .tag.defaulted { background: var(--down-wash); color: var(--down); }
-.tag.due { background: var(--amber-wash); color: var(--amber); }
+.tag.due, .tag.unwinding, .tag.call { background: var(--amber-wash); color: var(--amber); }
+.tag.cancelled { background: var(--off-wash); color: var(--slate); }
+.issue { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 18px; }
+.issue label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--slate); min-width: 0; }
+.issue input, .issue select { width: 100%; }
+select { padding: 9px 10px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--white); font: inherit; font-size: 14px; }
+.cover { margin-top: 18px; display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; font-size: 14px; color: var(--slate); }
+.bar { position: relative; flex: 1 1 260px; height: 8px; background: var(--off-wash); border-radius: 4px; }
+.bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--signal); }
+.bar i.short { background: var(--down); }
+.bar b { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--ink); }
 .facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px 24px; }
 .facts .v { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; overflow-wrap: anywhere; }
 .facts small { display: block; font-size: 12px; color: var(--muted); font-weight: 400; }
@@ -73,7 +83,7 @@ footer { margin-top: 40px; font-size: 13px; color: var(--muted); }
 @media (max-width: 760px) {
   .wallets, .acts { grid-template-columns: minmax(0, 1fr); }
   .wallets > div + div { border-left: 0; border-top: 1px solid var(--border); }
-  .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .facts, .issue { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sched div { grid-template-columns: 90px 1fr; }
   .sched div span:last-child { grid-column: 2; }
 }
@@ -87,7 +97,7 @@ footer { margin-top: 40px; font-size: 13px; color: var(--muted); }
   </header>
 
   <h1>Structured notes on Stellar, open to investors on Base</h1>
-  <p class="lede">An issuer locks XLM, sells units for USDC, and the note pays coupons and principal by itself as an oracle on Stellar reports the price. Investors on Base buy and get paid in USDC on Base: Circle's CCTP carries it. Everything on this page is read from the contract, live.</p>
+  <p class="lede">An issuer locks XLM, sells units for USDC, and the note pays coupons and principal by itself as an oracle on Stellar reports the price. The XLM is valued all along: if it stops covering the principal, anyone can make a margin call. Investors on Base buy and get paid in USDC on Base: Circle's CCTP carries it. Everything on this page is read from the contract, live.</p>
 
   <section class="panel" aria-label="Wallets">
     <div class="wallets">
@@ -104,6 +114,35 @@ footer { margin-top: 40px; font-size: 13px; color: var(--muted); }
     </div>
   </section>
 
+  <section class="panel" aria-label="Issue a note">
+    <div class="head"><h2>Issue a note</h2><span class="label">From the connected Stellar account</span></div>
+    <div class="body">
+      <form id="issue" class="issue" autocomplete="off">
+        <label>Underlying<select name="underlying">
+          <optgroup label="Crypto (Reflector)"><option>BTC</option><option>ETH</option><option>SOL</option><option>XLM</option><option>XRP</option></optgroup>
+          <optgroup label="Currencies and gold (Reflector FX)"><option value="fx:EUR">EUR</option><option value="fx:GBP">GBP</option><option value="fx:CHF">CHF</option><option value="fx:XAU">Gold (XAU)</option></optgroup>
+        </select></label>
+        <label>Unit price, USDC<input name="unit" value="0.1" inputmode="decimal"></label>
+        <label>Units for sale<input name="cap" value="20" inputmode="numeric"></label>
+        <label>Book open, minutes<input name="open" value="60" inputmode="numeric"></label>
+        <label>Checks<input name="checks" value="3" inputmode="numeric"></label>
+        <label>Between checks, minutes<input name="gap" value="60" inputmode="numeric"></label>
+        <label>Coupon a check, USDC a unit<input name="coupon" value="0.002" inputmode="decimal"></label>
+        <label>Coupon at or above, % of start<input name="couponBarrier" value="70" inputmode="decimal"></label>
+        <label>Redeemed early at or above, %<input name="autocall" value="105" inputmode="decimal"></label>
+        <label>Principal protected down to, %<input name="barrier" value="60" inputmode="decimal"></label>
+        <label>XLM locked<input name="collateral" value="" inputmode="decimal" placeholder="filled in for you"></label>
+        <label>XLM counts for, % of its price<input name="haircut" value="80" inputmode="decimal"></label>
+        <label>Cover at issue, % of principal<input name="initial" value="150" inputmode="decimal"></label>
+        <label>Margin call below, %<input name="maintenance" value="120" inputmode="decimal"></label>
+        <label>Time to pay or cover, minutes<input name="grace" value="30" inputmode="numeric"></label>
+        <label>Unwind after no price for, hours<input name="stall" value="24" inputmode="decimal"></label>
+      </form>
+      <div class="row" style="margin-top:16px"><button class="btn primary" id="issue-btn" disabled>Issue the note</button><span class="note-foot" id="issue-need" style="margin:0"></span></div>
+      <div class="status" id="issue-status" role="status"></div>
+    </div>
+  </section>
+
   <div id="notes"><section class="panel"><div class="body">Reading the contract…</div></section></div>
 
   <section class="panel">
@@ -113,9 +152,11 @@ footer { margin-top: 40px; font-size: 13px; color: var(--muted); }
         <li><strong>The price.</strong> Each check uses the price Reflector recorded for the check's own time, so running a check late does not change its result. Reflector keeps about a day of history; after that a check takes the latest price, if it is under 15 minutes old.</li>
         <li><strong>Nobody runs the note.</strong> Fixing the start price, running a check and declaring a default are open to anyone. The contract has no owner and cannot be upgraded or paused.</li>
         <li><strong>If the issuer does not pay.</strong> A payment not funded within the grace period defaults the note. Holders then share the locked XLM, unit for unit.</li>
+        <li><strong>The collateral is valued.</strong> XLM is priced by Reflector and counted after a haircut against the principal. At issue it must cover the whole book at the initial level, and the issuer can take back only what is above it. Under the maintenance level anyone can open a margin call; the issuer, or anyone, tops it up within the grace period, or anyone can declare the default.</li>
+        <li><strong>If the oracle stops.</strong> A check that has had no price for the note's stall time lets anyone unwind the note: the issuer owes the principal within the grace period, or it defaults. A start price that never comes cancels the note and every holder gets their money back.</li>
         <li><strong>From Base.</strong> A purchase burns USDC on Base; Circle attests it in about 20 minutes and the contract here mints it and records the units for the Base address. It checks Circle's signatures itself. Payouts are burned here and minted on Base the same way.</li>
         <li><strong>Collateral stays on Stellar.</strong> A Base investor names a Stellar account when buying; after a default their XLM goes there.</li>
-        <li><strong>Limits.</strong> Testnet only. One note type. The collateral is not revalued or topped up during the note's life, and it is not sold for holders. No audit.</li>
+        <li><strong>Limits.</strong> Testnet only. One note type (an autocallable on one underlying). The collateral is never sold for holders: after a default they receive the XLM itself. No audit.</li>
       </ul>
     </div>
   </section>
@@ -135,7 +176,11 @@ import { createPublicClient, createWalletClient, custom, http, erc20Abi, parseAb
 import { baseSepolia } from 'https://esm.sh/viem@2.58.13/chains';
 
 // ---- Where everything lives (stellar/deployments/testnet.json) -------------------------------------------------
-const NOTES = new URLSearchParams(location.search).get('contract') ?? 'CCR3XBX6LWDII7XJBSFU2GPGKVDUGXZB6STIJASWBYFSGY7ATL6KK4UW';
+const NOTES = new URLSearchParams(location.search).get('contract') ?? 'CDXLJA56MDM7I2U366BJC3KI5QTGUUPXQCY5CIKWZKGKNVNSXSYFKFN3';
+const ORACLE = 'CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63'; // Reflector, crypto: also prices XLM
+const FX_ORACLE = 'CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W'; // Reflector, currencies and gold
+const USDC = 'CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA';
+const XLM = 'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC';
 const RPC = 'https://soroban-testnet.stellar.org';
 const PASSPHRASE = 'Test SDF Network ; September 2015';
 /** Any funded account: read calls are simulated as if it sent them. */
@@ -143,7 +188,7 @@ const READER = 'GBRBE72PFLWMLNR367W57PDXUBJWNWMKXXITXFKL6VDHKOTSLMXFVLQ7';
 const FORWARDER = 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ';
 const BASE = { domain: 6, usdc: '0x036CbD53842c5426634e7929541eC2318f3dCF7e', messenger: '0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA', transmitter: '0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275' };
 const IRIS = 'https://iris-api-sandbox.circle.com';
-const STATUS = ['open', 'live', 'redeemed', 'defaulted', 'cancelled'];
+const STATUS = ['open', 'live', 'redeemed', 'defaulted', 'cancelled', 'unwinding'];
 const EXPLORER = 'https://stellar.expert/explorer/testnet';
 
 const server = new S.rpc.Server(RPC);
@@ -166,19 +211,22 @@ const holderStellar = (a) => S.xdr.ScVal.scvVec([sym('Stellar'), addr(a)]);
 const holderRemote = (domain, evm) => S.xdr.ScVal.scvVec([sym('Remote'), u32(domain), S.xdr.ScVal.scvBytes(hexBytes(pad(evm, { size: 32 })))]);
 const hexBytes = (h) => Uint8Array.from(h.replace(/^0x/, '').match(/../g).map((x) => parseInt(x, 16)));
 
-async function txFor(source, fn, args) {
+async function txFor(source, fn, args, on = contract) {
   const account = await server.getAccount(source);
   return new S.TransactionBuilder(account, { fee: '1000000', networkPassphrase: PASSPHRASE })
-    .addOperation(contract.call(fn, ...args))
+    .addOperation(on.call(fn, ...args))
     .setTimeout(120)
     .build();
 }
-async function read(fn, ...args) {
-  const sim = await server.simulateTransaction(await txFor(READER, fn, args));
+async function readOn(on, fn, ...args) {
+  const sim = await server.simulateTransaction(await txFor(READER, fn, args, on));
   if (S.rpc.Api.isSimulationError(sim)) throw new Error(sim.error);
   return S.scValToNative(sim.result.retval);
 }
-const CONTRACT_ERRORS = { 3: 'The book is closed.', 4: 'More units than are left.', 5: 'Too early.', 7: 'A payment is waiting to be funded.', 9: 'The oracle has no price for that time yet.', 10: 'The oracle has not published that time yet: try again in a few minutes.', 11: 'The grace period has not passed.', 12: 'Nothing to claim.', 16: 'The attestation was not accepted.', 17: 'That transfer was not addressed to this contract.', 18: 'That transfer was already credited.' };
+const read = (fn, ...args) => readOn(contract, fn, ...args);
+/** Freighter signs; an automated test of this page may stand in for it (window.__snTestSigner: { address, sign }). */
+const signer = () => window.__snTestSigner;
+const CONTRACT_ERRORS = { 1: 'Those terms are not valid.', 3: 'The book is closed.', 4: 'More units than are left.', 5: 'Too early.', 6: 'Not at this stage of the note.', 7: 'A payment is waiting to be funded.', 9: 'The oracle has no price for that time yet.', 10: 'The oracle has not published that time yet: try again in a few minutes.', 11: 'The grace period has not passed.', 12: 'Nothing to claim.', 13: 'Not a valid amount.', 16: 'The attestation was not accepted.', 17: 'That transfer was not addressed to this contract.', 18: 'That transfer was already credited.', 20: 'The collateral covers what is required: no margin call.', 21: 'The collateral would not cover the initial level.', 22: 'A margin call is open.', 23: 'The check is not overdue, or its price is there: run the check instead.' };
 const explain = (e) => {
   const text = String(e?.message ?? e);
   const code = /Error\(Contract, #(\d+)\)/.exec(text)?.[1];
@@ -187,7 +235,9 @@ const explain = (e) => {
 async function write(fn, args) {
   if (!st.address) throw new Error('Connect Freighter first.');
   const prepared = await server.prepareTransaction(await txFor(st.address, fn, args));
-  const signed = await F.signTransaction(prepared.toXDR(), { networkPassphrase: PASSPHRASE, address: st.address });
+  const signed = signer()
+    ? { signedTxXdr: await signer().sign(prepared.toXDR()) }
+    : await F.signTransaction(prepared.toXDR(), { networkPassphrase: PASSPHRASE, address: st.address });
   if (signed.error) throw new Error(signed.error.message ?? String(signed.error));
   const sent = await server.sendTransaction(S.TransactionBuilder.fromXDR(signed.signedTxXdr, PASSPHRASE));
   if (sent.status === 'ERROR') throw new Error('The network refused the transaction.');
@@ -205,10 +255,11 @@ const st = { address: null };
 const evm = { address: null, wallet: null, pub: createPublicClient({ chain: baseSepolia, transport: http('https://base-sepolia-rpc.publicnode.com') }) };
 $('st-connect').onclick = async () => {
   try {
-    const r = await F.requestAccess();
+    const r = signer() ? { address: signer().address } : await F.requestAccess();
     if (r.error || !r.address) throw new Error(r.error?.message ?? 'Freighter did not answer. Is it installed?');
     st.address = r.address;
     $('st-wallet').textContent = `${short(st.address)} connected.`;
+    issueHint();
     render();
   } catch (e) {
     $('st-wallet').textContent = explain(e);
@@ -263,6 +314,8 @@ async function load() {
   const out = [];
   for (let id = 1; id <= count; id++) {
     const n = await read('note', u32(id));
+    // The coverage view fails while XLM's price is stale; the page then says so.
+    const cover = n.status === 0 || n.status === 1 ? await read('coverage', u32(id)).catch(() => null) : null;
     const mine = {};
     if (st.address) {
       mine.st = await read('position', u32(id), holderStellar(st.address));
@@ -272,11 +325,26 @@ async function load() {
       mine.evm = await read('position', u32(id), holderRemote(BASE.domain, evm.address));
       mine.evmOwed = await read('claimable', u32(id), holderRemote(BASE.domain, evm.address));
     }
-    out.push({ id, n, mine });
+    out.push({ id, n, mine, cover });
   }
   notes = out.reverse();
 }
-function noteHtml({ id, n, mine }) {
+function coverHtml(id, n, cover) {
+  if (n.status !== 0 && n.status !== 1) return '';
+  if (!cover) return `<div class="cover">The collateral's value waits for a fresh XLM price from Reflector.</div>`;
+  const t = n.terms;
+  const principal = n.status === 0 ? t.unit_price * t.cap : t.unit_price * n.sold;
+  const ratio = principal > 0n ? Number((cover.value * 10000n) / principal) / 100 : null;
+  const need = Number(t.maintenance_bps) / 100;
+  const isShort = cover.value < cover.maintenance;
+  const full = Math.max(Number(t.initial_bps) / 100, ratio ?? 0) * 1.2;
+  return `<div class="cover">
+    <span><span class="label">Collateral cover</span> <strong>${ratio === null ? '—' : `${ratio}%`}</strong> of the principal: ${amount(cover.value)} USDC counted for ${amount(t.collateral_amount)} XLM at $${amount(cover.price, 14, 4)}, after the ${pct(t.haircut_bps)} haircut. Margin call below ${need}%; ${pct(t.initial_bps)} at issue.</span>
+    ${ratio === null ? '' : `<span class="bar" aria-hidden="true"><i class="${isShort ? 'short' : ''}" style="width:${Math.min(100, (ratio / full) * 100)}%"></i><b style="left:${(need / full) * 100}%"></b></span>`}
+    ${n.call_by > 0 ? `<span class="tag call">margin call: cover by ${when(n.call_by)}</span>` : ''}
+  </div>`;
+}
+function noteHtml({ id, n, mine, cover }) {
   const t = n.terms;
   const now = Date.now() / 1000;
   const status = STATUS[n.status];
@@ -295,7 +363,14 @@ function noteHtml({ id, n, mine }) {
   const due = n.status === 1 && n.pending;
   const canFix = n.status === 0 && now >= Number(t.strike_at);
   const canObserve = n.status === 1 && !n.pending && now >= Number(t.observations[n.next]);
-  const canDefault = due && now > Number(n.due_by);
+  const owing = (n.status === 1 || n.status === 5) && n.pending;
+  const canDefault = (owing && now > Number(n.due_by)) || (n.status === 1 && n.call_by > 0 && now > Number(n.call_by));
+  const isShort = cover && cover.value < cover.maintenance;
+  const canCall = n.status === 1 && cover && ((isShort && !(n.call_by > 0)) || (!isShort && n.call_by > 0));
+  const waitsFor = n.status === 0 ? Number(t.strike_at) : n.status === 1 && !n.pending ? Number(t.observations[n.next]) : null;
+  const canUnwind = waitsFor !== null && n.sold > 0n && now >= waitsFor + Number(t.stall_after);
+  const isIssuer = st.address && st.address === t.issuer;
+  const canTopUp = st.address && (n.status === 0 || n.status === 1 || n.status === 5);
   const stUnits = mine.st?.units ?? 0n, evmUnits = mine.evm?.units ?? 0n;
   const [stCash, stColl] = mine.stOwed ?? [0n, 0n];
   const [evmCash, evmColl] = mine.evmOwed ?? [0n, 0n];
@@ -303,7 +378,7 @@ function noteHtml({ id, n, mine }) {
   return `<section class="panel" data-note="${id}">
     <div class="head">
       <h2>Note ${id} · ${esc(t.underlying)} autocallable</h2>
-      <span class="row"><span class="tag ${status}">${status}</span>${due ? `<span class="tag due">${amount(n.due_per_unit)} USDC a unit due by ${when(n.due_by)}</span>` : ''}</span>
+      <span class="row"><span class="tag ${status}">${status}</span>${owing ? `<span class="tag due">${amount(n.due_per_unit)} USDC a unit due by ${when(n.due_by)}</span>` : ''}</span>
     </div>
     <div class="body">
       <div class="facts">
@@ -311,17 +386,26 @@ function noteHtml({ id, n, mine }) {
         <div><span class="label">Coupon per check</span><div class="v">${amount(t.coupon)} USDC<small>${(Number(t.coupon) / Number(t.unit_price) * 100).toFixed(2)}% of a unit</small></div></div>
         <div><span class="label">${esc(t.underlying)} start price</span><div class="v">${n.strike > 0n ? `$${amount(n.strike, dec, 2)}` : 'Fixed at the start'}<small>${n.strike > 0n ? `now at ${level}% of it ($${amount(n.last_price, dec, 2)})` : when(t.strike_at)}</small></div></div>
         <div><span class="label">Collateral locked</span><div class="v">${amount(t.collateral_amount)} XLM<small>paid to holders if the issuer defaults</small></div></div>
+        <div><span class="label">Price source</span><div class="v">${t.oracle === FX_ORACLE ? 'Reflector FX' : 'Reflector'}<small>unwinds after ${Number(t.stall_after) / 3600} h without a price</small></div></div>
         <div><span class="label">Paid so far</span><div class="v">${amount(n.paid_per_unit)} USDC<small>per unit</small></div></div>
-        <div><span class="label">Time to fund a payment</span><div class="v">${Number(t.grace) / 60} minutes<small>then anyone can declare a default</small></div></div>
+        <div><span class="label">Time to pay or cover</span><div class="v">${Number(t.grace) / 60} minutes<small>then anyone can declare a default</small></div></div>
         <div><span class="label">Issuer</span><div class="v mono"><a href="${EXPLORER}/account/${t.issuer}" target="_blank" rel="noreferrer">${short(t.issuer)}</a></div></div>
         <div><span class="label">Book</span><div class="v">${open ? `Open until ${when(t.strike_at)}` : 'Closed'}<small>${open ? `${left} units left` : ''}</small></div></div>
       </div>
+      ${coverHtml(id, n, cover)}
       <div class="sched">${checks}</div>
-      ${canFix || canObserve || canDefault ? `<div class="row" style="margin-top:16px">
+      ${canFix || canObserve || canDefault || canCall || canUnwind ? `<div class="row" style="margin-top:16px">
         ${canFix ? `<button class="btn" data-run="fix_strike:${id}">Fix the start price</button>` : ''}
         ${canObserve ? `<button class="btn" data-run="observe:${id}">Run check ${n.next + 1}</button>` : ''}
+        ${canCall ? `<button class="btn" data-run="margin_call:${id}">${isShort ? 'Make the margin call' : 'End the margin call'}</button>` : ''}
+        ${canUnwind ? `<button class="btn" data-run="unwind:${id}">${n.status === 0 ? 'No start price: cancel and refund' : `No price for check ${n.next + 1}: unwind`}</button>` : ''}
         ${canDefault ? `<button class="btn" data-run="default:${id}">Declare the default</button>` : ''}
         <span class="note-foot" style="margin:0">Anyone can do this. It needs Freighter for the network fee.</span></div>` : ''}
+      ${canTopUp ? `<div class="row" style="margin-top:12px">
+        <input class="units" inputmode="decimal" value="10" aria-label="XLM" data-xlm="${id}"><span class="note-foot" style="margin:0">XLM</span>
+        <button class="btn" data-topup="${id}">Add collateral</button>
+        ${isIssuer && (n.status === 0 || n.status === 1) ? `<button class="btn" data-withdraw="${id}">Take back (issuer)</button>` : ''}
+        <span class="note-foot" style="margin:0">Anyone can add XLM; the issuer can take back only what is above the ${pct(t.initial_bps)} level.</span></div>` : ''}
       <div class="acts">
         <div class="act">
           <span class="label">With USDC on Stellar</span>
@@ -371,6 +455,17 @@ document.addEventListener('click', async (ev) => {
   if (d.run) {
     const [fn, id] = d.run.split(':');
     await act(id, 'Confirm in Freighter…', async () => `Done: ${EXPLORER}/tx/${await write(fn, [u32(Number(id))])}`);
+  } else if (d.topup || d.withdraw) {
+    const id = d.topup ?? d.withdraw;
+    const xlm = Number(document.querySelector(`[data-xlm="${id}"]`).value);
+    if (!(xlm > 0)) return say(id, 'Enter an amount of XLM.', true);
+    const stroops = S.nativeToScVal(BigInt(Math.round(xlm * 1e7)), { type: 'i128' });
+    await act(id, 'Confirm in Freighter…', async () => {
+      const hash = d.topup
+        ? await write('top_up', [u32(Number(id)), addr(st.address), stroops])
+        : await write('withdraw_collateral', [u32(Number(id)), stroops]);
+      return `${d.topup ? 'Added' : 'Took back'} ${xlm} XLM: ${EXPLORER}/tx/${hash}`;
+    });
   } else if (d.buy) {
     const [where, id] = d.buy.split(':');
     const units = BigInt(document.querySelector(`[data-units="${d.buy}"]`).value || '0');
@@ -432,6 +527,90 @@ document.addEventListener('click', async (ev) => {
   }
 });
 
+// ---- Issuing ---------------------------------------------------------------------------------------------------
+const i128 = (v) => S.nativeToScVal(BigInt(v), { type: 'i128' });
+const stroopsOf = (x) => BigInt(Math.round(Number(x) * 1e7));
+const bps = (x) => u32(Math.round(Number(x) * 100));
+/** A contract struct: a map whose keys are the field names, in order. */
+const struct = (fields) =>
+  S.xdr.ScVal.scvMap(
+    Object.keys(fields).sort().map((k) => new S.xdr.ScMapEntry({ key: sym(k), val: fields[k] })),
+  );
+let xlmPrice = null; // USD, from Reflector
+async function refreshXlm() {
+  const p = await readOn(new S.Contract(ORACLE), 'lastprice', S.xdr.ScVal.scvVec([sym('Other'), sym('XLM')])).catch(() => null);
+  xlmPrice = p ? Number(p.price) / 1e14 : null;
+  issueHint();
+}
+function form() {
+  return Object.fromEntries(new FormData($('issue')).entries());
+}
+/** XLM needed to cover the whole book at the initial level, after the haircut, with 5% to spare. */
+function xlmNeeded(f) {
+  if (!xlmPrice) return null;
+  const principal = Number(f.unit) * Number(f.cap);
+  return Math.ceil(((principal * Number(f.initial)) / 100 / ((xlmPrice * Number(f.haircut)) / 100)) * 1.05 * 10) / 10;
+}
+function issueHint() {
+  const f = form();
+  const need = xlmNeeded(f);
+  if (need && !$('issue').collateral.dataset.touched) $('issue').collateral.value = need;
+  $('issue-need').textContent = need
+    ? `XLM is at $${xlmPrice.toFixed(4)}: ${need} XLM covers ${f.cap} units at ${f.initial}% after the haircut.`
+    : 'Reading XLM’s price…';
+  $('issue-btn').disabled = !st.address;
+  if (!st.address) $('issue-need').textContent += ' Connect Freighter to issue.';
+}
+$('issue').addEventListener('input', (e) => {
+  if (e.target.name === 'collateral') e.target.dataset.touched = '1';
+  issueHint();
+});
+$('issue-btn').onclick = async () => {
+  const f = form();
+  const fx = f.underlying.startsWith('fx:');
+  const now = Math.floor(Date.now() / 1000);
+  // On Reflector's 300-second grid, so each check has a price recorded for exactly its time.
+  const strike = Math.ceil((now + Number(f.open) * 60) / 300) * 300;
+  const gap = Math.max(300, Math.round(Number(f.gap) / 5) * 300);
+  const checks = Array.from({ length: Number(f.checks) }, (_, i) => u64(strike + gap * (i + 1)));
+  const terms = struct({
+    issuer: addr(st.address),
+    cash: addr(USDC),
+    collateral: addr(XLM),
+    collateral_amount: i128(stroopsOf(f.collateral)),
+    oracle: addr(fx ? FX_ORACLE : ORACLE),
+    underlying: sym(fx ? f.underlying.slice(3) : f.underlying),
+    unit_price: i128(stroopsOf(f.unit)),
+    cap: u64(Number(f.cap)),
+    strike_at: u64(strike),
+    observations: S.xdr.ScVal.scvVec(checks),
+    coupon: i128(stroopsOf(f.coupon)),
+    coupon_barrier_bps: bps(f.couponBarrier),
+    autocall_bps: bps(f.autocall),
+    barrier_bps: bps(f.barrier),
+    grace: u64(Number(f.grace) * 60),
+    collateral_oracle: addr(ORACLE),
+    collateral_asset: sym('XLM'),
+    haircut_bps: bps(f.haircut),
+    initial_bps: bps(f.initial),
+    maintenance_bps: bps(f.maintenance),
+    stall_after: u64(Math.round(Number(f.stall) * 3600)),
+  });
+  const status = $('issue-status');
+  $('issue-btn').disabled = true;
+  status.className = 'status';
+  status.textContent = 'Confirm in Freighter…';
+  try {
+    const hash = await write('issue', [terms]);
+    await render();
+    status.textContent = `Issued: note ${notes[0]?.id}, book open until ${when(strike)}. ${EXPLORER}/tx/${hash}`;
+  } catch (e) {
+    status.className = 'status bad';
+    status.textContent = explain(e);
+  }
+  $('issue-btn').disabled = !st.address;
+};
+
 // Burns waiting for Circle: check every 20 seconds.
 setInterval(async () => {
   let changed = false;
@@ -441,7 +620,9 @@ setInterval(async () => {
   if (changed) { savePending(); render(); }
 }, 20_000);
 setInterval(render, 60_000);
+setInterval(refreshXlm, 60_000);
 render();
+refreshXlm();
 </script>
 </body>
 </html>
