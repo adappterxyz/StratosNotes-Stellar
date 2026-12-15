@@ -13,8 +13,14 @@
  *   CHECKS     how many checks, the last being maturity (default 2)
  *   UNIT       USDC a unit (default 0.1)     CAP      units for sale (default 20)
  *   COUPON     USDC a unit a check (default 0.005)
- *   COLLATERAL XLM locked (default 100)      GRACE    seconds to fund a payment (default 900)
- *   UNDERLYING a Reflector symbol (default BTC)
+ *   COLLATERAL XLM locked (default 100)      GRACE    seconds to fund a payment or cover a margin call (default 900)
+ *   UNDERLYING a Reflector symbol (default BTC); ORACLE=fx takes it from Reflector's foreign-exchange oracle (EUR, GBP,
+ *              XAU...) instead of the crypto one
+ *   HAIRCUT    share of XLM's price the collateral counts for, bps (default 8000)
+ *   INITIAL    coverage required at issue, bps of the principal (default 15000); MAINTENANCE below which a margin
+ *              call can open (default 12000)
+ *   STALL      seconds a check may wait for its price before the note can be unwound (default 86400)
+ *   AUTOCALL   early-redemption level, bps of the start price (default 20000: in effect none)
  *   NOTES      the contract (default: stellar/deployments/testnet.json)
  */
 import { execFileSync } from 'node:child_process';
@@ -29,12 +35,13 @@ const stellar = (...a) => execFileSync('stellar', a, { encoding: 'utf8', stdio: 
 const gap = Number(env('GAP', 600));
 // On Reflector's 300-second grid, so each check has a price recorded for exactly its time.
 const strikeAt = Math.ceil((Date.now() / 1000 + Number(env('OPEN', 3000))) / 300) * 300;
+const id_ = (x) => (typeof x === 'string' ? x : x.contract);
 const terms = {
   issuer: stellar('keys', 'address', source),
-  cash: d.cash,
-  collateral: d.collateral,
+  cash: id_(d.cash),
+  collateral: id_(d.collateral),
   collateral_amount: stroops(env('COLLATERAL', 100)),
-  oracle: d.oracle,
+  oracle: env('ORACLE', '') === 'fx' ? id_(d.fxOracle) : id_(d.oracle),
   underlying: env('UNDERLYING', 'BTC'),
   unit_price: stroops(env('UNIT', 0.1)),
   cap: Number(env('CAP', 20)),
@@ -42,9 +49,15 @@ const terms = {
   observations: Array.from({ length: Number(env('CHECKS', 2)) }, (_, i) => strikeAt + gap * (i + 1)),
   coupon: stroops(env('COUPON', 0.005)),
   coupon_barrier_bps: 7000,
-  autocall_bps: 20000,
+  autocall_bps: Number(env('AUTOCALL', 20000)),
   barrier_bps: 6000,
   grace: Number(env('GRACE', 900)),
+  collateral_oracle: id_(d.oracle),
+  collateral_asset: 'XLM',
+  haircut_bps: Number(env('HAIRCUT', 8000)),
+  initial_bps: Number(env('INITIAL', 15000)),
+  maintenance_bps: Number(env('MAINTENANCE', 12000)),
+  stall_after: Number(env('STALL', 86400)),
 };
 const id = stellar('contract', 'invoke', '--id', env('NOTES', d.notes), '--network', 'testnet', '--source', source, '--',
   'issue', '--terms', JSON.stringify(terms));

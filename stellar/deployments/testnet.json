@@ -1,7 +1,7 @@
 {
   "network": "testnet",
-  "notes": "CCR3XBX6LWDII7XJBSFU2GPGKVDUGXZB6STIJASWBYFSGY7ATL6KK4UW",
-  "deployTx": "c219a1f025d7a9fc1216678aa80efc4c7dd82ae6506744125bdc0cc8b70321b2",
+  "notes": "CDXLJA56MDM7I2U366BJC3KI5QTGUUPXQCY5CIKWZKGKNVNSXSYFKFN3",
+  "deployTx": "466f1d79a5b39fb7ec06c96431f38cfe5edc7f6580a3d1e60079ccc38e8b9117",
   "cash": {
     "symbol": "USDC",
     "decimals": 7,
@@ -18,6 +18,29 @@
     "contract": "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63",
     "decimals": 14,
     "resolution": 300
+  },
+  "fxOracle": {
+    "name": "Reflector (foreign exchange and gold)",
+    "contract": "CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W",
+    "decimals": 14,
+    "resolution": 300,
+    "assets": [
+      "EUR",
+      "GBP",
+      "CHF",
+      "CAD",
+      "MXN",
+      "ARS",
+      "BRL",
+      "THB",
+      "XAU"
+    ],
+    "checked": "2026-12-15: EUR moves; XAU unchanged for 12 h on testnet"
+  },
+  "notesV2": {
+    "contract": "CCR3XBX6LWDII7XJBSFU2GPGKVDUGXZB6STIJASWBYFSGY7ATL6KK4UW",
+    "deployTx": "c219a1f025d7a9fc1216678aa80efc4c7dd82ae6506744125bdc0cc8b70321b2",
+    "note": "second deployment, with CCTP: note 1 ran on it (subscriptions and payouts from Base)"
   },
   "notesV1": {
     "contract": "CAH5I4RIFIXOIVECMUFLI5L3BZGX63JZPMSPO24YZVN36LOYIBXSRYGW",
