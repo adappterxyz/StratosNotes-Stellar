@@ -107,12 +107,16 @@ Checked on 15 December 2026 in Circle's source, [`circlefin/solana-cctp-contract
 | `contracts/notes/src/test.rs`, `test_cctp.rs` | 39 tests, with stand-ins for the oracle and Circle's contracts |
 | `scripts/issue.mjs` | issue a demonstration note (every term from the environment) |
 | `scripts/runner.mjs` | the check runner: fixes, checks, margin calls, unwinds, defaults; optionally funds and tops up |
-| `scripts/page-check.mjs` | drives the app page in headless Chromium against the live contract |
-| `scripts/page-check-solana.mjs` | drives the page's Solana flow: buy, deliver, claim to Solana |
+| `scripts/page-check.mjs` | drives the app's Stellar pages in headless Chromium against the live contract: the five issue steps, a purchase, collateral |
+| `scripts/ui-shots.mjs` | screenshots of the five Stellar issue steps beside the main issue flow's, the notes list and a note page |
+| `scripts/page-check-solana.mjs` | drove the earlier one-file page's Solana flow (buy, deliver, claim to Solana); not yet ported to the app pages |
 | `scripts/cctp.ts` | buy from Base Sepolia, deliver an attested burn, receive a payout on Base |
 | `scripts/solana.ts` | buy from Solana devnet, deliver an attested burn, receive a payout on Solana |
 | `deployments/testnet.json` | contract ids on testnet |
-| `../landing/public/stellar/index.html` | the app page: one static file, reads the contract live |
+| `../app/src/pages/StellarIssue.tsx` | issuing on Stellar: the app's five steps (Basics, Terms, Schedule, Collateral, Review & issue) |
+| `../app/src/pages/Stellar.tsx`, `StellarNote.tsx` | the notes on the contract, and one note: buy from Stellar, Base or Solana, claims, collateral, the schedule |
+| `../app/src/stellar/` | reading and writing the contract, CCTP to Base and Solana, the terms and their mapping to the app's products |
+| `../landing/public/stellar/index.html` | a redirect to `/app/stellar`, where the pages now live |
 
 ## How to run
 
@@ -123,11 +127,13 @@ tested with 30.0), and Node 20. No secrets or environment variables are needed t
 # 1. The tests (from stellar/)
 cd stellar && cargo test
 
-# 2. The app page against the live testnet contract (from the repository root)
-npx serve landing/public        # then open http://localhost:3000/stellar/
+# 2. The app's Stellar pages against the live testnet contract (from the repository root, after npm install)
+cd app && VITE_API_PROXY=https://notes.markets npx vite --port 5190   # then open http://localhost:5190/stellar
 ```
 
-The page lists every note on the contract. To act, connect [Freighter](https://www.freighter.app) set to Testnet
+`/stellar` lists every note on the contract (`?contract=` the v3 id shows the earlier one), `/stellar/issue` issues one
+in the same five steps as the app's other networks, `/stellar/note/<id>` is one note. The Stellar SDK and Freighter's
+API load from a CDN when a page first needs them: the app gains no dependencies. To act, connect [Freighter](https://www.freighter.app) set to Testnet
 (fund it at [lab.stellar.org](https://lab.stellar.org/account/fund), add a USDC trustline and get test USDC from
 [faucet.circle.com](https://faucet.circle.com)); to buy from Base, also a browser wallet with Base Sepolia USDC.
 
@@ -150,8 +156,8 @@ stellar contract invoke --id $NOTES --network testnet --source investor -- claim
 Leave `--fund` off and the runner declares the default once the grace period passes; the investor's `claim` then
 pays XLM. Leave `--top-up` off and a margin call the price does not cure ends in a default. `ORACLE=fx UNDERLYING=EUR`
 issues a note on the euro; `INITIAL`, `MAINTENANCE`, `HAIRCUT`, `STALL` set the collateral terms (see the script's
-header). `node scripts/page-check.mjs` drives the page itself (it needs `npm install` at the repository root and
-Playwright's Chromium). Buying from Base (`npm install` at the repository root first; `KEY_FILE` is a JSON file with a
+header). `node scripts/page-check.mjs` drives the app's pages (it needs `npm install` at the repository root and
+Playwright's Chromium; it starts the app's dev server itself unless `APP` names one). Buying from Base (`npm install` at the repository root first; `KEY_FILE` is a JSON file with a
 `private_key` holding Base Sepolia USDC and a little ETH):
 
 ```sh
@@ -246,6 +252,16 @@ note 5 once its start price was overdue (`7328a867…c1c5`), claim the refund (`
 price (`c450c421…eb8c9`). Not driven from the page: buying or claiming from Base (it needs a real browser wallet;
 the same calls ran from `cctp.ts`), a margin call (XLM did not fall during the run; the contract's tests cover it),
 and the unwind of a live note (no Reflector feed stopped; tests cover it).
+
+**The app's Stellar pages, driven headless** (`scripts/page-check.mjs`, 15 December 2026, contract v4, a throwaway
+account `GB2P4TKL…T4FY` signing in place of Freighter): the five issue steps walked with the pages' own buttons and note
+3 issued from Review & issue (`2089fd19b89cd276203a4e077ab7724592456ba711d79402c8931207f161cb5a`), 2 units bought on its
+note page (`ea1ad5d14aca2615203a01135a09d58494e3c39f67adc853a5bd15084611c0ca`), 5 XLM added
+(`667421a17d7e9d5e3a98b28a7f51f8b488ff8090e9b06ee1b2b22ca300f969ca`) and taken back as the issuer
+(`42d3a0ecb5675423d9a4065e36bf39867345f34e4d25a1fa9c6df7aa5626a75a`), the start price fixed once the book closed
+(`3fd32cbf50b66b4354b53cfbfdc916a4a52f691ff703874b786005d4649cfb4c`). Not driven from these pages yet: buying or
+claiming from Base or Solana, margin calls, unwinds (the earlier one-file page drove the Solana flow; `cctp.ts` and
+`solana.ts` run the same calls).
 
 ## Run on testnet (14 December 2026, contract v2)
 

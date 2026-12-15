@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { Compass, PenLine, Sparkles } from 'lucide-react';
 import type { ChainConfig } from '../../lib/api';
 import type { AiReading, ReadyMade } from '../../lib/readymade';
+import { AssetIcon } from '../AssetIcon';
 import DescribeIt from './DescribeIt';
 import ReadyMadeList, { RecentList } from './ReadyMadeList';
 import { ChainCards, cashOn, shortName } from './ChainPicker';
@@ -89,6 +90,21 @@ export function IssueChooser({
           <span className="iw-qn">1</span>Where will it run?
         </h2>
         <ChainCards chains={chains} value={chain} onPick={setChain} />
+        <div className="iw-chains" data-other-networks>
+          {/* Stellar testnet: its own contract and flow for now (pages/StellarIssue.tsx), the same five steps. */}
+          <Link to="/stellar/issue" className="iw-chain" data-chain="stellar-testnet">
+            <span className="iw-chain-name">Stellar</span>
+            <span className="iw-chain-cash">
+              <AssetIcon sym="USDC" size={18} />
+              Raise USDC
+            </span>
+            <span className="iw-chain-toks">
+              <AssetIcon sym="XLM" size={16} />
+              <span>XLM collateral · investors on Base and Solana via CCTP</span>
+            </span>
+            <span className="iw-chain-net">Stellar testnet</span>
+          </Link>
+        </div>
       </section>
 
       {!cfg ? (
