@@ -1,12 +1,12 @@
 # notes.markets on Stellar
 
 A structured note that lives on Stellar: issued, sold, priced and paid by one Soroban contract, with a price oracle
-on Stellar deciding each payment and Circle's CCTP letting investors on another chain buy it and be paid there.
+on Stellar deciding each payment and Circle's CCTP letting investors on Base and Solana buy it and be paid there.
 Testnet only. Not audited.
 
 It connects two of this year's additions to Stellar: **Reflector's price feeds** (every check of the note reads
-them, and they value the collateral all along) and **Circle CCTP** (subscriptions from Base and payouts back to
-Base).
+them, and they value the collateral all along) and **Circle CCTP** (subscriptions from Base and Solana, payouts back
+to each).
 
 ## What the note is
 
@@ -15,7 +15,8 @@ XLM.
 
 1. **Issue.** The issuer sets the terms and locks XLM in the contract: enough to cover the whole book at the initial
    level (below).
-2. **Subscribe.** Investors buy units for USDC until the book closes: from a Stellar account, or from Base.
+2. **Subscribe.** Investors buy units for USDC until the book closes: from a Stellar account, from Base or from
+   Solana.
 3. **Start price.** At the close, anyone fixes the start price from the oracle. The issuer can then take the money
    raised. A note that sold nothing is cancelled and the XLM returned.
 4. **Checks.** At each scheduled time anyone runs the check. At or above the coupon level the note owes a coupon; at
@@ -65,9 +66,37 @@ calls `subscribe_cctp(message, attestation)`. The contract:
 - records whole units for the address that burned, keyed by its chain. USDC that buys nothing (the change of a
   unit, a full or closed book, an unknown note) stays refundable to that address on its chain.
 
-**CCTP, outbound.** `claim_remote` and `refund_remote` burn USDC here for the holder's own address on its chain;
-anyone can then mint it there with Circle's attestation. Amounts below CCTP's 6 decimals are carried to the holder's
+**CCTP from Solana.** The same, with one more field. CCTP on Solana mints to a USDC *token account*, not to the
+wallet that burned, and the contract cannot work out a wallet's associated token account itself (that needs the
+ed25519 off-curve check of a program address). So the investor names it: the hook carries 32 more bytes after the
+Stellar account, the token account payouts are minted to. The page and `scripts/solana.ts` name the wallet's own
+associated USDC account. The contract stores it per holder (`payout_to(5, wallet)`); a later burn that names
+another, or `set_payout` with the wallet's ed25519 signature over a readable message, changes it.
+
+*A Solana burn that names no account buys nothing.* Its USDC is credited (each message once, as usual) but held
+for the wallet, and it can only be refunded once an account is known, by a later burn or by `set_payout`. That is
+the safer of the two choices: refusing the message outright would not stop anyone from having Circle's forwarder
+mint the USDC to the contract anyway, and it would then be held with no record of whose it is. Holders on other
+chains may leave the field out (hooks from Base are unchanged) and are always paid to their own address.
+
+**CCTP, outbound.** `claim_remote` and `refund_remote` burn USDC here for the holder's own address on its chain, or,
+for Solana, for the USDC account they named; anyone can then mint it there with Circle's attestation. Amounts below CCTP's 6 decimals are carried to the holder's
 next claim. Collateral never crosses: after a default a remote holder's XLM goes to the Stellar account they named.
+
+### What was checked about CCTP on Solana, and where
+
+Checked on 15 December 2026 in Circle's source, [`circlefin/solana-cctp-contracts`](https://github.com/circlefin/solana-cctp-contracts)
+(`programs/v2`, `examples/v2`), and on Solana devnet itself:
+
+| Fact | Source |
+|---|---|
+| CCTP V2 programs: MessageTransmitterV2 `CCTPV2Sm4AdWt5296sk4P66VBZ7bEhcARwFaaS9YPbeC`, TokenMessengerMinterV2 `CCTPV2vPZJS2u2BBsUoscuikbYjnpFmbFsvVuJdgUMQe` | `declare_id!` in each program's `lib.rs`; both executable on devnet |
+| `deposit_for_burn_with_hook` exists: the accounts of `deposit_for_burn`, parameters plus `hook_data` (must not be empty) | `token_messenger_v2/instructions/deposit_for_burn_with_hook.rs`; discriminator from `examples/target/idl` |
+| A Solana burn's `messageSender` is the **owner wallet** (the signer that owns the burned token account), not the token account | `deposit_for_burn.rs`: `BurnMessage::format_message(…, &ctx.accounts.owner.key(), …)`; confirmed live: the sender in our devnet burn's message is `EqefR6…kCSF`'s key |
+| On receipt, USDC is minted to the burn's `mint_recipient`, which must be a USDC token account (`recipient_token_account.mint == local_token.mint`) | `handle_receive_finalized_message.rs` |
+| `receive_message` accounts: payer (signer, pays), caller (signer; must match a non-zero destination caller), `message_transmitter_authority` PDA of the receiver, the transmitter state, a **used-nonce account created and paid for by the payer** (seed: the message's 32-byte nonce), the receiver program, the system program, the event authority; then the minter's accounts: token messenger, remote token messenger, token minter, local token, token pair (seed: source domain as text and the burn token), the fee recipient's USDC account, the recipient's token account, custody, the token program, its event authority and program id | `message-transmitter-v2/src/instructions/receive_message.rs`, `HandleReceiveMessageContext`, `examples/v2/solana.ts` |
+| Solana devnet knows Stellar (remote token messenger for domain 27) and Stellar testnet knows Solana devnet (`get_remote_token_messenger(5)` is TokenMessengerMinterV2; `get_local_token(5, devnet USDC)` is Stellar's USDC) | read on both chains |
+| Circle attested a finalized devnet burn in about 25 seconds | our run, below |
 
 ## Layout
 
@@ -75,11 +104,13 @@ next claim. Collateral never crosses: after a default a remote holder's XLM goes
 |---|---|
 | `contracts/notes/src/lib.rs` | the note: terms, life cycle, claims, remote holders |
 | `contracts/notes/src/cctp.rs` | reading and verifying a CCTP message; burning back |
-| `contracts/notes/src/test.rs`, `test_cctp.rs` | 34 tests, with stand-ins for the oracle and Circle's contracts |
+| `contracts/notes/src/test.rs`, `test_cctp.rs` | 39 tests, with stand-ins for the oracle and Circle's contracts |
 | `scripts/issue.mjs` | issue a demonstration note (every term from the environment) |
 | `scripts/runner.mjs` | the check runner: fixes, checks, margin calls, unwinds, defaults; optionally funds and tops up |
 | `scripts/page-check.mjs` | drives the app page in headless Chromium against the live contract |
+| `scripts/page-check-solana.mjs` | drives the page's Solana flow: buy, deliver, claim to Solana |
 | `scripts/cctp.ts` | buy from Base Sepolia, deliver an attested burn, receive a payout on Base |
+| `scripts/solana.ts` | buy from Solana devnet, deliver an attested burn, receive a payout on Solana |
 | `deployments/testnet.json` | contract ids on testnet |
 | `../landing/public/stellar/index.html` | the app page: one static file, reads the contract live |
 
@@ -130,11 +161,71 @@ KEY_FILE=key.json npx tsx scripts/cctp.ts send 0.5 $NOTES $EXTRA
 npx tsx scripts/cctp.ts deliver <base tx>                   # waits for the attestation, then subscribe_cctp
 ```
 
+From Solana devnet (`SOLANA_KEY`, default `~/.config/solana/id.json`, a wallet with devnet SOL and USDC from
+[faucet.circle.com](https://faucet.circle.com); the key is read, never printed):
+
+```sh
+npx tsx scripts/solana.ts balance                          # the wallet, its USDC accounts, the one payouts go to
+npx tsx scripts/solana.ts send 0.3 1 <stellar account for collateral>     # 0.3 USDC for note 1
+npx tsx scripts/solana.ts deliver <solana tx>              # attested in under a minute, then subscribe_cctp
+stellar contract invoke --id $NOTES --network testnet --source issuer -- claim_remote --id 1 --domain 5 --holder <wallet hex>
+npx tsx scripts/solana.ts receive <stellar tx>             # creates the USDC account if missing, then receive_message
+npx tsx scripts/solana.ts set-payout [account]             # re-point payouts, signed by the wallet (set_payout)
+```
+
 ## Live on testnet
 
-The current contract is `CDXLJA56MDM7I2U366BJC3KI5QTGUUPXQCY5CIKWZKGKNVNSXSYFKFN3` (v3, deployed 15 December 2026 in
-`466f1d79a5b39fb7ec06c96431f38cfe5edc7f6580a3d1e60079ccc38e8b9117`), with notes that stay live through January 2027
-and a check runner (`runner.mjs --loop --fund --top-up`) carrying them:
+The current contract is `CAIIR3KICS2DPESJYX3Y465X6BUBPYBNSCKAISXI2Z3OUZR6ZHDY3XGV` (v4: v3 plus investors on Solana,
+deployed 15 December 2026 in `95c2a801c4bc138ddeb20ae03ca4641a913b76de727e940f6b6098b4b9f1c87b`). The check runner
+(`runner.mjs --loop --fund --top-up`, `NOTES` listing v3 and v4) carries the notes of both.
+
+| v4 note | What it shows | Issued in |
+|---|---|---|
+| 1 | BTC, book open 20 minutes, two checks 10 minutes apart: the whole round trip with Solana, below | `392023ac925113de08c44d4efef37bd12316d52b2c02c01c981cf8781151c70c` |
+| 2 | BTC, book open until 29 December 2026 23:00 UTC: the demo note, open to Stellar, Base and Solana | `d25f052547a30e08e2cca5154f6db631cff25cdc06509e164f3e14bda2adaef2` |
+
+**From Solana and back (v4 note 1, 15 December 2026).** The devnet wallet `EqefR6GMNddodeUbRhrZ72fAKDDbUcrbR1VJTNQrkCSF`
+bought 3 units, was paid a coupon at the first check and principal plus coupon at the second, which redeemed the note.
+Its associated USDC account is `DaN8WLuhyAXg6QvsxCyKQgx3PdKa97RQRT9RgQaEK6WE`.
+
+| Step | Where | Transaction |
+|---|---|---|
+| Note 1 issued (book open 20 minutes) | Stellar | `392023ac925113de08c44d4efef37bd12316d52b2c02c01c981cf8781151c70c` |
+| 0.3 USDC burned for 3 units (`deposit_for_burn_with_hook`) | Solana devnet | `4g777KMU7c81yLQ1ahBT9FTuV6CssH4y3WUZoAGVV8xjTktcMfQqw9MB54fJ9LvEmiqRAyKE7hSwSmBB2w2GBaZ9` |
+| Attested by Circle in 25 s; `subscribe_cctp` records 3 units for the wallet | Stellar | `9bcca94082d71f3f2635cdaa466142d217a22d35aec62e0d336e1f48c33e3e79` |
+| The runner fixes the strike, runs check 1, funds the 0.05 USDC a unit coupon | Stellar | `74bcfc5e…5e68`, `364b3ea9…3072`, `278331df1e942ad67d66231e9dff93bb47e5ca24c83a7a30df8afef680a7ac8c` |
+| The coupon, 0.15 USDC, burned for the account the hook named (`claim_remote`) | Stellar | `c817148a7fd46f6872818941956a977c356045d2986e0a01e032eb8a68e352fe` |
+| **Lost:** that account could never exist (see below); the coupon cannot be minted | — | — |
+| The wallet re-points its payouts to `DaN8…K6WE` with its ed25519 signature (`set_payout`) | Stellar | `7e2f3f408be6996b22c8015594c31675bccb73844b91f0bae4b6ae546e1147a4` |
+| The runner runs check 2 (maturity) and funds 0.15 USDC a unit | Stellar | `044da1894691be3f802a007c57a2151e6937daf2b829585792bd52534c86bef1`, `91dc7a549a95840af6fa9521442719e54793d6de2396b9451e6e0a52c263b124` |
+| Claimed from the page: 0.45 USDC burned for `DaN8…K6WE` (`claim_remote`) | Stellar | `34d6942b106504ab51b18888283aece27c831b44ab5e681ebec1619ccc4c2267` |
+| Minted on Solana with `receive_message`: the account went from 24.55 to 25.00 USDC | Solana devnet | `5fHbFgzK7vNLz9pRQMVBV5qCyuTPnstMYaQQ8CNEy4hbG3CQ1upqE87rbXqxe8cMZ9K7ZRsRUaRwPenAM789yEvC` |
+
+*What went wrong, and what it showed.* The first two burns named `3HqJuXLy…NXXH` as the payout account. That address
+had been derived with a mistyped associated-token program id, so no token account can ever be made there, and the
+first coupon burned for it is lost (0.15 testnet USDC). Nothing in the contract could have caught it: it cannot
+tell a real token account from any other 32 bytes. Two things came of it. The scripts and the page now create the
+payout account in the same transaction as the burn, so a wrong account makes the burn fail before any USDC moves.
+And the recovery the contract was built with worked live: the wallet signed for its real account with `set_payout`,
+and the maturity payment arrived there.
+
+A second purchase with the corrected script, into note 2: burn
+`2ZTFFW6iMzy8PXot8TqEBkaaGY5kPYXH4sZ7tTvZHWFwbyXAgZ4e4kd6utrhkLZHnSFDmmG5mbhidyTGzGHkEgt2` (creating or confirming
+the payout account first), delivered in `66169f9132b8f0c50c0ffd10ba94f24a86025d82fa81b317bfb155b111791dfe`.
+
+**The app page's Solana flow, driven headless** (`scripts/page-check-solana.mjs`, the devnet wallet's key signing in
+Node what the page built, a throwaway Stellar account in place of Freighter). Second run, after the fix: the page
+showed `DaN8…K6WE` as where payouts go; the buy panel of note 2 named it; 1 unit bought from Solana (burn with the
+payout account created first, `3BDMVFsDHqmA2J5gmqnUyJLFcvgR1EtDZntzW5dmgSsscjSG4XJqBcwqN1DrLcEMcWvQ8dawd4mrMzj2wMCLbRnT`),
+delivered from the page 41 seconds later (`999b29dbd6179ba82bdfc70bb85bd2cdf0497705c194b9dca91653ffd5822842`), 3
+units shown for the wallet; then Claim to Solana on note 1, the two transactions at the end of the table above. The
+first run (before the fix) bought 1 unit of note 2 the same way (`3reeHtDQ…T6ku`, delivered in `aba30636…e580`).
+Not driven from the page: `set_payout` (the page always names the wallet's own account; the CLI signed it), and
+Phantom or Solflare themselves.
+
+The earlier contract, v3 `CDXLJA56MDM7I2U366BJC3KI5QTGUUPXQCY5CIKWZKGKNVNSXSYFKFN3` (deployed in
+`466f1d79a5b39fb7ec06c96431f38cfe5edc7f6580a3d1e60079ccc38e8b9117`), keeps its notes live through January 2027 (the
+page reads it from the link at its foot):
 
 | Note | What it shows | Issued in |
 |---|---|---|
@@ -188,9 +279,18 @@ Money from Base took about 20 minutes to be attested; money from Stellar to Base
   currencies and gold. Reflector's testnet gold price did not move for over 12 hours on 15 December 2026.
 - A purchase from Base arrives about 20 minutes after it is sent (Base's finality, then Circle's attestation). If
   the book has closed by then, the USDC buys nothing and is refundable to the sender on Base.
-- **Only Base.** Investors on Solana (CCTP domain 5) are not supported yet. Coming in works the same way as from
-  Base, but paying out does not: CCTP on Solana mints to a USDC token account, not to the wallet that burned, so the
-  contract would need the investor to name that account when buying. Not built.
+- **Base and Solana only.** Other CCTP chains would work like Base (their addresses are paid directly) but were
+  not tried.
+- **Solana payouts go to the account named.** If the investor closes that token account, a payout burned for it
+  cannot be minted until someone recreates it; `solana.ts receive` and the page recreate it when it is the wallet's
+  associated account, which is the only kind they name. The contract cannot check that 32 bytes are a real USDC
+  account: a payout burned for an account that cannot exist is lost (it happened once on testnet, above). The page
+  and scripts guard against it by creating the account in the burn's own transaction; `set_payout` re-points later
+  payouts. A wallet that is a program address (a burn made by another program) has no key to sign
+  `set_payout` with, so it must name its account in the burn.
+- Whoever delivers a payout on Solana pays the fee and the rent of Circle's used-nonce account (and of the USDC
+  account, if it had to be created).
 - The check runner is a script someone has to run. Nothing depends on *who* runs it, but nothing runs it for you.
-- The app page's wallet actions on Stellar were driven by the page test with a stand-in signer, not with Freighter
-  itself; its Base actions were not driven from the page.
+- The app page's wallet actions on Stellar and Solana were driven by the page tests with stand-in signers (for
+  Solana, the real devnet wallet's key signing in Node what the page built), not with Freighter, Phantom or Solflare
+  themselves; its Base actions were not driven from the page.

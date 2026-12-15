@@ -60,10 +60,15 @@ claim) and `deployments/testnet.json` for the live ids. `stellar contract invoke
   their checks. Both drive the Stellar CLI and take `NOTES` and `SOURCE` from the environment.
 - `scripts/cctp.ts` (run with `npx tsx` after `npm install` at the repository root) buys from Base Sepolia and
   relays CCTP messages. It reads a Base key from `KEY_FILE`; never commit or print one.
+- `scripts/solana.ts` does the same with Solana devnet (`send`, `deliver`, `receive`). It reads the Solana wallet
+  from `SOLANA_KEY` (default `~/.config/solana/id.json`); never commit or print it.
+- `NOTES` may list several contracts, comma-separated, for `runner.mjs`.
 
 ## Conventions
 
 - Amounts are in the token's smallest unit: USDC and XLM have 7 decimals on Stellar, USDC has 6 in a CCTP message.
+- A Solana holder is `Remote(5, <wallet's 32-byte key>)`; their payouts go to the USDC token account stored by
+  `payout_to(5, wallet)`, never to the wallet key itself (CCTP on Solana mints only to token accounts).
 - Reflector prices have 14 decimals and are recorded every 300 seconds; schedule checks on that grid.
 - Errors are numbered in `Error` in `lib.rs`; a check that returns error 9 or 10 is waiting for the oracle.
 - The contract has no owner on purpose. Do not add admin functions or an upgrade path.

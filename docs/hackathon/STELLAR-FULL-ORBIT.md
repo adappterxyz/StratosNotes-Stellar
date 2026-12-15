@@ -14,7 +14,7 @@ The rules count only work done in the submission period, 14 December 2026 16:00 
 
 The entry is in [`stellar/`](../../stellar/README.md) (the contract, its tests and scripts) and
 `landing/public/stellar/` (the app page). It connects Reflector's price feeds with Circle CCTP: a note on Stellar
-that investors on Base can buy and be paid from.
+that investors on Base and on Solana can buy and be paid from, each on their own chain.
 
 ## What a submission needs
 
@@ -39,31 +39,34 @@ fit 25, code quality 20.
 
 ## Demo video (under 3 minutes)
 
-Recorded against the live testnet contract `CDXLJA56MDM7I2U366BJC3KI5QTGUUPXQCY5CIKWZKGKNVNSXSYFKFN3` with the app page
-(`landing/public/stellar/`, served locally or at its hosted address), Freighter on Testnet and a Base Sepolia wallet.
+Recorded against the live testnet contract `CAIIR3KICS2DPESJYX3Y465X6BUBPYBNSCKAISXI2Z3OUZR6ZHDY3XGV` (v4) with the app
+page (`landing/public/stellar/`, served locally or at its hosted address), Freighter on Testnet, Phantom (or Solflare)
+on Devnet with Circle faucet USDC, and a Base Sepolia wallet. Notes 3 and 5 below are on the earlier contract (v3,
+the link at the foot of the page), which keeps running.
 
 | Time | On screen | Said |
 |---|---|---|
-| 0:00 | The page header and note 1 | "A structured note that lives on Stellar: one Soroban contract issues it, sells it for USDC, prices it with Reflector and pays it. Investors on Base buy it and are paid on Base through Circle's CCTP." |
+| 0:00 | The page header and v4 note 2, its three buy panels | "A structured note that lives on Stellar: one Soroban contract issues it, sells it for USDC, prices it with Reflector and pays it. Investors on Base and on Solana buy it and are paid on their own chain through Circle's CCTP." |
 | 0:15 | The issue form, underlying BTC, then the XLM line under it | "An issuer sets the terms. The XLM it locks is valued with Reflector's XLM price after a haircut: the page fills in how much covers the whole book at 150%." |
 | 0:35 | Click Issue, Freighter signs, the new note appears with its cover bar | "The contract refuses a note whose collateral does not cover the book. Here it is: open, with its cover against the principal and the 120% line where a margin call starts." |
 | 0:55 | Buy 2 units with Stellar USDC | "Anyone buys units for USDC on Stellar." |
-| 1:05 | Note 1: the Base wallet's 5 units, then the Base burn and the `subscribe_cctp` transaction on stellar.expert | "This wallet on Base bought 5 units. It burned USDC on Base with a hook naming the note; the contract checked Circle's attesters' signatures itself, had the forwarder mint the USDC and recorded the units for that Base address." |
+| 1:00 | Note 2: connect Phantom; the buy panel names the wallet's USDC account; Buy from Solana, Phantom signs; Deliver to Stellar lights up within a minute; click it | "From Solana: the burn names the note and also the investor's own USDC account, because CCTP pays out on Solana to a token account, not to a wallet. The contract checks Circle's attesters' signatures itself, has the forwarder mint the USDC and records the units for that Solana wallet." |
+| 1:25 | v3 note 1: the Base wallet's 5 units, its burn and `subscribe_cctp` on stellar.expert | "From Base it is the same message format; Base's finality makes it about 20 minutes." |
 | 1:30 | Note 3: the margin call tag and the top-up in the runner's log, or the contract's margin-call test if XLM has not moved | "If XLM falls, anyone can make a margin call. The issuer, or anyone, tops it up within the grace period; otherwise anyone can declare the default and holders take the XLM." |
 | 1:50 | Note 2 (EUR, Reflector FX) | "The underlying can come from any Reflector feed: this one is on the euro." |
 | 2:00 | Note 5: cancelled, the refund claimed | "If the oracle never prices the start, the note cancels itself and everyone takes their money back. A check that goes without a price for a day unwinds the note: the issuer owes the principal, or it defaults." |
-| 2:20 | A claim to Base: `claim_remote` burned on Stellar, minted on Base | "Payouts to a Base holder are burned on Stellar for their own address and minted on Base: seconds, not minutes." |
+| 2:20 | v4 note 1: Claim to Solana (or its `claim_remote` and `receive_message` in the README) and the USDC landing in the Solana account | "Payouts are burned on Stellar and minted on the holder's chain in seconds: to the Base address, or to the USDC account the Solana investor named." |
 | 2:40 | The README's transaction table | "No owner, no upgrade, no pause: fixing, checking, margin calls and defaults are open to anyone. Testnet, unaudited; every step is on the explorer." |
 
 ## DoraHacks submission sheet
 
 - **Project name:** notes.markets on Stellar
 - **One line:** Structured notes issued, priced and paid by a Soroban contract, collateralised in XLM valued by
-  Reflector, and open to investors on Base through Circle CCTP.
+  Reflector, and open to investors on Base and Solana through Circle CCTP.
 - **Track / theme:** connects Reflector price feeds and Circle CCTP.
 - **Repository:** the GitHub repository (public at submission); entry = `git diff pre-stellar-hacks..HEAD`.
-- **Contract (testnet):** `CDXLJA56MDM7I2U366BJC3KI5QTGUUPXQCY5CIKWZKGKNVNSXSYFKFN3`; earlier versions and every
-  transaction hash in `stellar/README.md`.
+- **Contract (testnet):** `CAIIR3KICS2DPESJYX3Y465X6BUBPYBNSCKAISXI2Z3OUZR6ZHDY3XGV` (v4, Base and Solana); v3
+  `CDXLJA56MDM7I2U366BJC3KI5QTGUUPXQCY5CIKWZKGKNVNSXSYFKFN3` still runs; every transaction hash in `stellar/README.md`.
 - **How to run:** `stellar/README.md`, section "How to run" (`cargo test` in `stellar/`; the page with
   `npx serve landing/public`).
 - **What is not done:** listed in `stellar/README.md`, "Limits, said plainly".
