@@ -661,6 +661,29 @@ export default function StellarNote() {
             {!st.address && !evm.address && !sol.address && (
               <p className="small muted m-0">Connect a wallet to see your units: Varial, a Base wallet or a Solana wallet.</p>
             )}
+            {/* Once the book has closed the buy panel (and its wallet rows) is gone: holders connect here to claim. */}
+            {!open && (!st.address || !evm.address || (solOk && !sol.address)) && (
+              <div className="stack gap-8" data-position-wallets>
+                {!st.address && (
+                  <div className="stack gap-4">
+                    <span className="label">On Stellar: signs every claim</span>
+                    <StellarWalletRow hint="Varial, set to Testnet." />
+                  </div>
+                )}
+                {!evm.address && (
+                  <div className="stack gap-4">
+                    <span className="label">Bought from Base?</span>
+                    <BaseWalletRow />
+                  </div>
+                )}
+                {solOk && !sol.address && (
+                  <div className="stack gap-4">
+                    <span className="label">Bought from Solana?</span>
+                    <SolanaWalletRow chain="solana-devnet" />
+                  </div>
+                )}
+              </div>
+            )}
             {position('On Stellar', mineSt, () => void claimStellar(), 'stellar', 'Stellar')}
             {position('On Base Sepolia', mineBase, () => void claimBase(), 'base', 'Base', 10n)}
             {solOk && position('On Solana devnet', mineSol, () => void claimSol(), 'sol', 'Solana', 10n)}
