@@ -169,8 +169,8 @@ cd app && VITE_API_PROXY=https://notes.markets npx vite --port 5190   # then ope
 ```
 
 `/stellar` lists every note on the contract (`?contract=` the v3 id shows the earlier one), `/stellar/issue` issues one
-in the same five steps as the app's other networks, `/stellar/note/<id>` is one note. The Stellar SDK and Freighter's
-API load from a CDN when a page first needs them: the app gains no dependencies. To act, connect [Freighter](https://www.freighter.app) set to Testnet
+in the same five steps as the app's other networks, `/stellar/note/<id>` is one note. The Stellar SDK and the wallet's
+API load from a CDN when a page first needs them: the app gains no dependencies. To act, connect [Varial](https://varialwallet.com) (formerly Freighter) set to Testnet
 (fund it at [lab.stellar.org](https://lab.stellar.org/account/fund), add a USDC trustline and get test USDC from
 [faucet.circle.com](https://faucet.circle.com)); to buy from Base, also a browser wallet with Base Sepolia USDC.
 

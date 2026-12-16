@@ -38,7 +38,7 @@ import {
   waitAttested,
 } from '../stellar/cctp';
 import { BASE, contractFrom, contractLabel, deliveryByContract, deliveryLabel, CURRENT, EXPLORER, explain, FX_ORACLE, SOL, STELLAR_DOMAIN, takesSolana } from '../stellar/config';
-import { a, addTrustline, hasTrustline, num, price, readDeliveryNeed, statusOf, write, type Holder } from '../stellar/contract';
+import { a, addTrustline, hasTrustline, num, price, read, readDeliveryNeed, statusOf, write, type Holder } from '../stellar/contract';
 import { useMine, usePending, useStellarNote } from '../stellar/hooks';
 import { calmOf, coverOf, marksOf, nextOf, STELLAR_CALM } from '../stellar/story';
 import { deliveryOfNote, noteParams, noteSchedule } from '../stellar/terms';
@@ -58,6 +58,24 @@ export default function StellarNote() {
   const id = Number(idParam);
   const now = useNow(1000);
   const { row, error, reload } = useStellarNote(contract, id);
+  const [oracleTs, setOracleTs] = useState<number | null>(null);
+  const oracleId = row?.n.terms.oracle;
+  const dueAt = row ? (statusOf(row.n) === 'open' ? Number(row.n.terms.strike_at) : Number(row.n.terms.observations[row.n.next] ?? 0)) : 0;
+  const checkDue = !!row && !!oracleId && dueAt > 0 && now >= dueAt;
+  useEffect(() => {
+    if (!checkDue || !oracleId) return;
+    let live = true;
+    const pull = () =>
+      read<bigint | number | null>(oracleId, 'last_timestamp')
+        .then((v) => live && setOracleTs(v == null ? null : Number(v)))
+        .catch(() => {});
+    pull();
+    const timer = setInterval(pull, 30_000);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [checkDue, oracleId]);
   const st = useStellarWallet();
   const evm = useAccount();
   const sol = useSolanaWallet();
@@ -162,7 +180,7 @@ export default function StellarNote() {
   // ---- buying --------------------------------------------------------------------------------------------------
   const buy = () => {
     if (source === 'stellar')
-      return act('buy', 'Confirm in Freighter…', async () => {
+      return act('buy', 'Confirm in Varial…', async () => {
         const hash = await write(contract, 'subscribe', a.u32(id), a.addr(st.address!), a.u64(nUnits));
         return { kind: 'ok', text: `Bought ${nUnits} unit${nUnits === 1 ? '' : 's'}.`, href: `${EXPLORER}/tx/${hash}` };
       });
@@ -216,7 +234,7 @@ export default function StellarNote() {
     });
   };
   const deliver = (tx: string, chain: 'base' | 'sol') =>
-    act(`deliver:${tx}`, 'Confirm in Freighter…', async () => {
+    act(`deliver:${tx}`, 'Confirm in Varial…', async () => {
       const m = await attestationOf(chain === 'sol' ? SOL.domain : BASE.domain, tx);
       if (!m) throw new Error("Circle has not attested it yet: try again in a minute.");
       const hash = await write(contract, 'subscribe_cctp', a.bytes(bytesOfHex(m.message)), a.bytes(bytesOfHex(m.attestation)));
@@ -226,12 +244,12 @@ export default function StellarNote() {
 
   // ---- claims --------------------------------------------------------------------------------------------------
   const claimStellar = () =>
-    act('claim:stellar', 'Confirm in Freighter…', async () => {
+    act('claim:stellar', 'Confirm in Varial…', async () => {
       const hash = await write(contract, 'claim', a.u32(id), a.addr(st.address!));
       return { kind: 'ok', text: 'Claimed to your Stellar account.', href: `${EXPLORER}/tx/${hash}` };
     });
   const claimBase = () =>
-    act('claim:base', 'Confirm in Freighter…', async () => {
+    act('claim:base', 'Confirm in Varial…', async () => {
       const hash = await write(contract, 'claim_remote', a.u32(id), a.u32(BASE.domain), a.bytes(evmBytes32(evm.address!)));
       if ((mineBase?.cash ?? 0n) < 10n)
         return { kind: 'ok', text: `Sent to ${shortAcct(mineBase?.collateralTo)} on Stellar.`, href: `${EXPLORER}/tx/${hash}` };
@@ -252,7 +270,7 @@ export default function StellarNote() {
       return { kind: 'ok', text: 'Paid: the USDC is in your Base wallet.', href: `${BASE.explorer}/tx/${tx}` };
     });
   const claimSol = () =>
-    act('claim:sol', 'Confirm in Freighter…', async () => {
+    act('claim:sol', 'Confirm in Varial…', async () => {
       const hash = await write(contract, 'claim_remote', a.u32(id), a.u32(SOL.domain), a.bytes(solBytes!));
       if ((mineSol?.cash ?? 0n) < 10n)
         return { kind: 'ok', text: `Sent to ${shortAcct(mineSol?.collateralTo)} on Stellar.`, href: `${EXPLORER}/tx/${hash}` };
@@ -266,8 +284,12 @@ export default function StellarNote() {
 
   // ---- what anyone may do now ----------------------------------------------------------------------------------
   const waitsFor = status === 'open' ? Number(t.strike_at) : status === 'live' && !n.pending ? Number(t.observations[n.next]) : null;
-  const canFix = status === 'open' && now >= Number(t.strike_at);
-  const canObserve = status === 'live' && !n.pending && now >= Number(t.observations[n.next]);
+  // The oracle publishes every 5 minutes: a check is due at its time, but its price exists only once the oracle has
+  // published at or after it. Until then the contract refuses (error 10), so the button waits for the oracle.
+  const priced = waitsFor !== null && oracleTs !== null && oracleTs >= waitsFor;
+  const canFix = status === 'open' && now >= Number(t.strike_at) && priced;
+  const canObserve = status === 'live' && !n.pending && now >= Number(t.observations[n.next]) && priced;
+  const awaitingOracle = waitsFor !== null && now >= waitsFor && !priced;
   const owing = (status === 'live' || status === 'unwinding') && n.pending;
   const canDefault = (owing && now > Number(n.due_by)) || (status === 'live' && n.call_by > 0n && now > Number(n.call_by));
   const canCall = status === 'live' && !!c && ((c.short && !(n.call_by > 0n)) || (!c.short && n.call_by > 0n));
@@ -284,7 +306,7 @@ export default function StellarNote() {
             key: 'fund',
             label: `Fund the payment (${fmtMoney(num(fromIssuer), 4)} USDC${tokensFromPayer > 0n && tok ? ` + ${fmtMoney(num(tokensFromPayer), 7)} ${tok.code}` : ''})`,
             f: () =>
-              void act('fund', 'Confirm in Freighter…', async () => {
+              void act('fund', 'Confirm in Varial…', async () => {
                 const hash = await write(contract, 'fund', a.u32(id), a.addr(st.address!));
                 return { kind: 'ok', text: 'Payment funded: holders can claim it.', href: `${EXPLORER}/tx/${hash}` };
               }),
@@ -298,35 +320,35 @@ export default function StellarNote() {
     ...(canDefault ? [{ key: 'default', label: 'Declare the default', f: () => void runFn('default', 'Default declared: holders share the XLM') }] : []),
   ];
   function runFn(fn: string, done: string) {
-    return act(fn, 'Confirm in Freighter…', async () => {
+    return act(fn, 'Confirm in Varial…', async () => {
       const hash = await write(contract, fn, a.u32(id));
       return { kind: 'ok', text: `${done}.`, href: `${EXPLORER}/tx/${hash}` };
     });
   }
   const xlmStroops = BigInt(Math.round((Number(xlmAmt) || 0) * 1e7));
   const topUp = () =>
-    act('top_up', 'Confirm in Freighter…', async () => {
+    act('top_up', 'Confirm in Varial…', async () => {
       const hash = await write(contract, 'top_up', a.u32(id), a.addr(st.address!), a.i128(xlmStroops));
       return { kind: 'ok', text: `Added ${xlmAmt} XLM of collateral.`, href: `${EXPLORER}/tx/${hash}` };
     });
   const takeBack = () =>
-    act('withdraw_collateral', 'Confirm in Freighter…', async () => {
+    act('withdraw_collateral', 'Confirm in Varial…', async () => {
       const hash = await write(contract, 'withdraw_collateral', a.u32(id), a.i128(xlmStroops));
       return { kind: 'ok', text: `Took back ${xlmAmt} XLM.`, href: `${EXPLORER}/tx/${hash}` };
     });
   const reserveStroops = BigInt(Math.round((Number(reserveAmt) || 0) * 1e7));
   const depositReserve = () =>
-    act('deposit_reserve', 'Confirm in Freighter…', async () => {
+    act('deposit_reserve', 'Confirm in Varial…', async () => {
       const hash = await write(contract, 'deposit_reserve', a.u32(id), a.addr(st.address!), a.i128(reserveStroops));
       return { kind: 'ok', text: `Added ${reserveAmt} ${tok?.code ?? ''} to the delivery reserve.`, href: `${EXPLORER}/tx/${hash}` };
     });
   const trust = () =>
-    act('trust', 'Confirm in Freighter…', async () => {
+    act('trust', 'Confirm in Varial…', async () => {
       const hash = await addTrustline(deliveryAsset);
       return { kind: 'ok', text: `Your account can now hold ${tok?.code}.`, href: `${EXPLORER}/tx/${hash}` };
     });
   const takeProceeds = () =>
-    act('take_proceeds', 'Confirm in Freighter…', async () => {
+    act('take_proceeds', 'Confirm in Varial…', async () => {
       const hash = await write(contract, 'take_proceeds', a.u32(id));
       return { kind: 'ok', text: 'Proceeds sent to your Stellar account.', href: `${EXPLORER}/tx/${hash}` };
     });
@@ -574,7 +596,7 @@ export default function StellarNote() {
                 {busy === 'buy'
                   ? 'Confirm in your wallet…'
                   : !st.address
-                    ? 'Connect Freighter to buy'
+                    ? 'Connect Varial to buy'
                     : `Buy for ${fmtMoney(num(usdc7), 2)} USDC${source === 'stellar' ? '' : source === 'base' ? ' on Base' : ' on Solana'}`}
               </button>
               <p className="xs muted m-0" data-how-paid>
@@ -611,7 +633,7 @@ export default function StellarNote() {
           <section className="card stack gap-12" data-position-card>
             <h3>Your position</h3>
             {!st.address && !evm.address && !sol.address && (
-              <p className="small muted m-0">Connect a wallet to see your units: Freighter, a Base wallet or a Solana wallet.</p>
+              <p className="small muted m-0">Connect a wallet to see your units: Varial, a Base wallet or a Solana wallet.</p>
             )}
             {position('On Stellar', mineSt, () => void claimStellar(), 'stellar', 'Stellar')}
             {position('On Base Sepolia', mineBase, () => void claimBase(), 'base', 'Base', 10n)}
@@ -626,7 +648,7 @@ export default function StellarNote() {
               </button>
             )}
             <span className="xs muted">
-              Claims to Base or Solana burn USDC here and mint it there through CCTP; Freighter pays the Stellar fee.
+              Claims to Base or Solana burn USDC here and mint it there through CCTP; Varial pays the Stellar fee.
             </span>
           </section>
 
@@ -829,17 +851,24 @@ export default function StellarNote() {
             </tbody>
           </table>
         </div>
+        {awaitingOracle && (
+          <p className="xs muted m-0" data-awaiting-oracle>
+            {status === 'open' ? 'The start price' : `Check ${n.next + 1}`} is due. The oracle publishes every 5 minutes, and its
+            price for {new Date(waitsFor! * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} is not out yet:
+            the button appears when it is, and the notes runner usually takes this step itself within a minute or two.
+          </p>
+        )}
         {anyone.length > 0 && (
           <div className="stack gap-8 divider-top" data-anyone>
             <div className="row flex-wrap gap-8">
               {anyone.map((x) => (
                 <button key={x.key} className="btn" disabled={!!busy || !st.address} onClick={x.f} data-run={x.key}>
-                  {busy === x.key ? 'Confirm in Freighter…' : x.label}
+                  {busy === x.key ? 'Confirm in Varial…' : x.label}
                 </button>
               ))}
             </div>
             <span className="xs muted">
-              Anyone can do this{st.address ? '' : ': connect Freighter for the network fee'}. Funding pays from the issuer's
+              Anyone can do this{st.address ? '' : ': connect Varial for the network fee'}. Funding pays from the issuer's
               unclaimed proceeds first, the rest from your account.
             </span>
           </div>

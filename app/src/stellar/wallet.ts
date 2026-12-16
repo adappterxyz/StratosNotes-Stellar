@@ -1,7 +1,7 @@
 /**
- * The Stellar wallet: Freighter, one connection for the whole app (like the Solana wallet in
- * components/crosschain/solanaWallet.ts). A headless test may stand in for Freighter with
- * window.__snTestSigner = { address, sign(xdr) => signed xdr }: it signs exactly what Freighter would be asked to.
+ * The Stellar wallet: Varial, one connection for the whole app (like the Solana wallet in
+ * components/crosschain/solanaWallet.ts). A headless test may stand in for Varial with
+ * window.__snTestSigner = { address, sign(xdr) => signed xdr }: it signs exactly what Varial would be asked to.
  */
 import { useSyncExternalStore } from 'react';
 import { PASSPHRASE } from './config';
@@ -29,15 +29,15 @@ async function connect() {
   const t = testSigner();
   if (t) return set({ address: t.address, name: 'Test signer' });
   const F = await loadFreighter().catch(() => null);
-  if (!F) throw new Error('Could not load Freighter. Is the extension installed?');
+  if (!F) throw new Error('Could not load Varial. Is the extension installed?');
   const r = await F.requestAccess();
   if (r.error || !r.address)
-    throw new Error(r.error?.message ?? 'Freighter did not answer. Is it installed and set to Testnet?');
-  set({ address: r.address, name: 'Freighter' });
+    throw new Error(r.error?.message ?? 'Varial did not answer. Is it installed and set to Testnet?');
+  set({ address: r.address, name: 'Varial' });
 }
 const disconnect = () => set({ address: null, name: '' });
 
-/** Whether Freighter is installed: true with a test signer; false when the extension does not answer. */
+/** Whether Varial is installed: true with a test signer; false when the extension does not answer. */
 export async function freighterInstalled(): Promise<boolean> {
   if (testSigner()) return true;
   const F = await loadFreighter().catch(() => null);
@@ -46,16 +46,16 @@ export async function freighterInstalled(): Promise<boolean> {
   return !!r?.isConnected;
 }
 
-/** The network Freighter is set to (null with a test signer, or when it does not say). */
+/** The network Varial is set to (null with a test signer, or when it does not say). */
 export async function freighterNetwork(): Promise<{ name: string; testnet: boolean } | null> {
-  if (testSigner() || snap.name !== 'Freighter') return null;
+  if (testSigner() || snap.name !== 'Varial') return null;
   const F = await loadFreighter().catch(() => null);
   const r = await F?.getNetwork().catch(() => null);
   if (!r || r.error || !r.networkPassphrase) return null;
   return { name: r.network, testnet: r.networkPassphrase === PASSPHRASE };
 }
 
-/** Whoever signs for the connected account: the stand-in, or Freighter. */
+/** Whoever signs for the connected account: the stand-in, or Varial. */
 export function stellarSigner(): { address: string; sign(xdr: string): Promise<string> } | null {
   const address = snap.address;
   if (!address) return null;
@@ -66,7 +66,7 @@ export function stellarSigner(): { address: string; sign(xdr: string): Promise<s
     async sign(xdr) {
       const F = await loadFreighter();
       const r = await F.signTransaction(xdr, { networkPassphrase: PASSPHRASE, address });
-      if (r.error) throw new Error(typeof r.error === 'string' ? r.error : (r.error.message ?? 'Freighter refused.'));
+      if (r.error) throw new Error(typeof r.error === 'string' ? r.error : (r.error.message ?? 'Varial refused.'));
       return r.signedTxXdr;
     },
   };

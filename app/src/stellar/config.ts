@@ -38,7 +38,7 @@ export const HORIZON = 'https://horizon-testnet.stellar.org';
 /** Circle's USDC on Stellar testnet as a classic asset (its contract is USDC above: `stellar contract id asset`). */
 export const USDC_ASSET = 'USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5';
 /** Where to get what a new user needs. */
-export const FREIGHTER_INSTALL = 'https://www.freighter.app/';
+export const FREIGHTER_INSTALL = 'https://varialwallet.com/';
 export const FRIENDBOT = 'https://friendbot.stellar.org';
 export const USDC_FAUCET = 'https://faucet.circle.com/';
 /** Prices and units on Stellar: 7 decimals; Reflector's prices: 14. */
@@ -120,7 +120,7 @@ export const CONTRACT_ERRORS: Record<string, string> = {
   6: 'Not at this stage of the note.',
   7: 'A payment is waiting to be funded.',
   9: 'The oracle has no price for that time yet.',
-  10: 'The oracle has not published that time yet: try again in a few minutes.',
+  10: "The oracle's latest price is too old, or it has not yet published a price for that time. It publishes every 5 minutes: try again shortly.",
   11: 'The grace period has not passed.',
   12: 'Nothing to claim.',
   13: 'Not a valid amount.',

@@ -1,7 +1,7 @@
 /**
  * Step 5, Review & issue, as the main flow's (components/issue/ReviewStep.tsx): what investors see (their card, what
  * they get and the main risk), what the issuer commits to, the note played through, then the issue panel: connect
- * Freighter and sign the contract's `issue`.
+ * Varial and sign the contract's `issue`.
  */
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -135,7 +135,7 @@ export function ReviewStep({
           <h3>Issue on Stellar testnet</h3>
           <span className="xs muted">From your Stellar account, which becomes the issuer</span>
         </div>
-        <StellarWalletRow forIssuer hint="Freighter, set to Testnet. It pays the network fee and locks the XLM." />
+        <StellarWalletRow forIssuer hint="Varial, set to Testnet. It pays the network fee and locks the XLM." />
         {errors.length > 0 && (
           <ul className="issues">
             {errors.map((e) => (
@@ -153,10 +153,10 @@ export function ReviewStep({
             data-issue-stellar
           >
             {state.sign === 'now'
-              ? 'Confirm in Freighter…'
+              ? 'Confirm in Varial…'
               : wallet.address
                 ? `Issue and lock ${xlm === null ? '' : `${fmtMoney(xlm, 1)} `}XLM`
-                : 'Connect Freighter to issue'}
+                : 'Connect Varial to issue'}
           </button>
         )}
         {state.sign !== 'todo' && (

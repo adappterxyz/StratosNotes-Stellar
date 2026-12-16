@@ -1,5 +1,5 @@
 /**
- * The wallets a Stellar note needs: Freighter on Stellar (to issue, buy with USDC on Stellar, and for every
+ * The wallets a Stellar note needs: Varial on Stellar (to issue, buy with USDC on Stellar, and for every
  * transaction's network fee), the app's EVM wallet on Base Sepolia, and a Solana wallet on devnet (the app's own
  * connection, components/crosschain/solanaWallet.ts).
  */
@@ -17,7 +17,7 @@ import { SolanaWalletRow } from '../crosschain/SolanaWalletRow';
 export function StellarWalletRow({ hint, forIssuer = false }: { hint?: string; forIssuer?: boolean }) {
   const w = useStellarWallet();
   const [err, setErr] = useState('');
-  // null while checking; false when the Freighter extension is not in this browser.
+  // null while checking; false when the Varial extension is not in this browser.
   const [installed, setInstalled] = useState<boolean | null>(null);
   useEffect(() => {
     if (!w.address) void freighterInstalled().then(setInstalled);
@@ -42,7 +42,7 @@ export function StellarWalletRow({ hint, forIssuer = false }: { hint?: string; f
     return (
       <div className="notice stack gap-6" data-freighter-missing>
         <span className="small">
-          Notes on Stellar are signed with <b>Freighter</b>, Stellar's wallet extension, and it is not in this browser.
+          Notes on Stellar are signed with <b>Varial</b> (formerly Freighter), Stellar's wallet extension, and it is not in this browser.
           Install it, create or import an account, and set it to <b>Testnet</b>.
         </span>
         <div className="row gap-8 flex-wrap">
@@ -53,7 +53,7 @@ export function StellarWalletRow({ hint, forIssuer = false }: { hint?: string; f
             rel="noreferrer"
             data-install-freighter
           >
-            Install Freighter <ExternalLink className="i ic-11" />
+            Install Varial <ExternalLink className="i ic-11" />
           </a>
           <button className="btn sm" onClick={() => window.location.reload()}>
             I've installed it
@@ -74,7 +74,7 @@ export function StellarWalletRow({ hint, forIssuer = false }: { hint?: string; f
           }
           data-stellar-connect
         >
-          <Wallet className="i" /> Connect Freighter
+          <Wallet className="i" /> Connect Varial
         </button>
         {hint && <span className="xs muted">{hint}</span>}
       </div>
@@ -86,7 +86,7 @@ export function StellarWalletRow({ hint, forIssuer = false }: { hint?: string; f
 type Setup = { testnet: { name: string; testnet: boolean } | null; exists: boolean; trusts: boolean; usdc: number };
 
 /**
- * What a new account still needs before it can use a note, one step at a time: Freighter on Testnet, the account
+ * What a new account still needs before it can use a note, one step at a time: Varial on Testnet, the account
  * opened on testnet (Friendbot's free test XLM), a USDC trustline, and test USDC (Circle's faucet). Nothing shows once
  * all four are done.
  */
@@ -136,7 +136,7 @@ function StellarSetup({ address, usdc }: { address: string; usdc: boolean }) {
       {step === 'network' && (
         <>
           <span className="small">
-            Freighter is set to <b>{s.testnet!.name}</b>. Switch it to <b>Testnet</b> (Freighter, the network menu at
+            Varial is set to <b>{s.testnet!.name}</b>. Switch it to <b>Testnet</b> (Varial, the network menu at
             the top), then check again.
           </span>
           <div className="row gap-8">
@@ -173,7 +173,7 @@ function StellarSetup({ address, usdc }: { address: string; usdc: boolean }) {
       {step === 'trust' && (
         <>
           <span className="small">
-            To hold USDC, a Stellar account first adds a trustline for it: one transaction, signed in Freighter.
+            To hold USDC, a Stellar account first adds a trustline for it: one transaction, signed in Varial.
           </span>
           <div className="row gap-8">
             <button
@@ -240,7 +240,7 @@ export function WalletsCard() {
       <h3>Your wallets</h3>
       <div className="stack gap-6">
         <span className="label">On Stellar testnet</span>
-        <StellarWalletRow hint="Freighter, set to Testnet." />
+        <StellarWalletRow hint="Varial, set to Testnet." />
       </div>
       <div className="stack gap-6">
         <span className="label">On Base Sepolia</span>
