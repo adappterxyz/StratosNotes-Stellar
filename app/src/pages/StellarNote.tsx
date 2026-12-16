@@ -38,7 +38,7 @@ import {
   waitAttested,
 } from '../stellar/cctp';
 import { BASE, contractFrom, contractLabel, deliveryByContract, deliveryLabel, CURRENT, EXPLORER, explain, FX_ORACLE, SOL, STELLAR_DOMAIN, takesSolana } from '../stellar/config';
-import { a, addTrustline, hasTrustline, num, price, read, readDeliveryNeed, statusOf, write, type Holder } from '../stellar/contract';
+import { a, addTrustline, hasTrustline, num, price, read, readDeliveryNeed, statusOf, tokenBalance, write, type Holder } from '../stellar/contract';
 import { useMine, usePending, useStellarNote } from '../stellar/hooks';
 import { calmOf, coverOf, marksOf, nextOf, STELLAR_CALM } from '../stellar/story';
 import { deliveryOfNote, noteParams, noteSchedule } from '../stellar/terms';
@@ -162,6 +162,22 @@ export default function StellarNote() {
   const usdc7 = BigInt(Math.max(0, nUnits)) * t.unit_price;
   const usdc6 = usdc7 / 10n;
 
+  /**
+   * A write that moves the signer's own tokens. A token contract refuses with its own numbers, which clash with the
+   * notes contract's (#10 is "balance too low" there, "oracle price stale" here; #13 is "no trustline"), so say it in
+   * the token's terms.
+   */
+  const spends = async (p: Promise<string>, what: string) => {
+    try {
+      return await p;
+    } catch (e) {
+      const code = /Error\(Contract, #(\d+)\)/.exec(String((e as { message?: string })?.message ?? e))?.[1];
+      if (code === '10') throw new Error(`Your Stellar account does not hold enough ${what} for this.`);
+      if (code === '13') throw new Error(`Your Stellar account has no trustline for ${what} yet.`);
+      throw e;
+    }
+  };
+
   /** Run one action: says what is going on, then what happened, and re-reads the note. */
   const act = async (key: string, busyText: string, f: () => Promise<Msg>) => {
     setBusy(key);
@@ -181,7 +197,12 @@ export default function StellarNote() {
   const buy = () => {
     if (source === 'stellar')
       return act('buy', 'Confirm in Varial…', async () => {
-        const hash = await write(contract, 'subscribe', a.u32(id), a.addr(st.address!), a.u64(nUnits));
+        const have = await tokenBalance(t.cash, st.address!);
+        if (have < usdc7)
+          throw new Error(
+            `This costs ${fmtMoney(num(usdc7), 2)} USDC and your Stellar account holds ${fmtMoney(num(have), 2)}. Get test USDC at faucet.circle.com (network: Stellar testnet), then try again.`,
+          );
+        const hash = await spends(write(contract, 'subscribe', a.u32(id), a.addr(st.address!), a.u64(nUnits)), 'USDC');
         return { kind: 'ok', text: `Bought ${nUnits} unit${nUnits === 1 ? '' : 's'}.`, href: `${EXPLORER}/tx/${hash}` };
       });
     if (source === 'base')
@@ -307,7 +328,7 @@ export default function StellarNote() {
             label: `Fund the payment (${fmtMoney(num(fromIssuer), 4)} USDC${tokensFromPayer > 0n && tok ? ` + ${fmtMoney(num(tokensFromPayer), 7)} ${tok.code}` : ''})`,
             f: () =>
               void act('fund', 'Confirm in Varial…', async () => {
-                const hash = await write(contract, 'fund', a.u32(id), a.addr(st.address!));
+                const hash = await spends(write(contract, 'fund', a.u32(id), a.addr(st.address!)), tok ? `USDC or ${tok.code}` : 'USDC');
                 return { kind: 'ok', text: 'Payment funded: holders can claim it.', href: `${EXPLORER}/tx/${hash}` };
               }),
           },
@@ -328,7 +349,7 @@ export default function StellarNote() {
   const xlmStroops = BigInt(Math.round((Number(xlmAmt) || 0) * 1e7));
   const topUp = () =>
     act('top_up', 'Confirm in Varial…', async () => {
-      const hash = await write(contract, 'top_up', a.u32(id), a.addr(st.address!), a.i128(xlmStroops));
+      const hash = await spends(write(contract, 'top_up', a.u32(id), a.addr(st.address!), a.i128(xlmStroops)), 'XLM');
       return { kind: 'ok', text: `Added ${xlmAmt} XLM of collateral.`, href: `${EXPLORER}/tx/${hash}` };
     });
   const takeBack = () =>
@@ -339,7 +360,7 @@ export default function StellarNote() {
   const reserveStroops = BigInt(Math.round((Number(reserveAmt) || 0) * 1e7));
   const depositReserve = () =>
     act('deposit_reserve', 'Confirm in Varial…', async () => {
-      const hash = await write(contract, 'deposit_reserve', a.u32(id), a.addr(st.address!), a.i128(reserveStroops));
+      const hash = await spends(write(contract, 'deposit_reserve', a.u32(id), a.addr(st.address!), a.i128(reserveStroops)), tok?.code ?? 'the delivery token');
       return { kind: 'ok', text: `Added ${reserveAmt} ${tok?.code ?? ''} to the delivery reserve.`, href: `${EXPLORER}/tx/${hash}` };
     });
   const trust = () =>

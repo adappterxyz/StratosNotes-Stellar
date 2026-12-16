@@ -13,8 +13,8 @@ import { fmtMoney } from '../../lib/format';
 import { PlayNote } from '../PlayNote';
 import { Steps, type StepState } from '../ui';
 import { IssuePreview } from '../issue/Preview';
-import { CURRENT, deliveryLabel, deliveryOf, EXPLORER, explain } from '../../stellar/config';
-import { issueNote, read } from '../../stellar/contract';
+import { CURRENT, deliveryLabel, deliveryOf, EXPLORER, explain, XLM } from '../../stellar/config';
+import { issueNote, read, tokenBalance } from '../../stellar/contract';
 import { contractTerms, couponOf, deliveryPerUnit, sizeOf, type Draft } from '../../stellar/terms';
 import { useStellarWallet } from '../../stellar/wallet';
 import { StellarWalletRow } from './Wallets';
@@ -56,6 +56,13 @@ export function ReviewStep({
     setState({ sign: 'now' });
     try {
       const { terms, strike } = contractTerms(d, wallet.address, xlm);
+      // Locking the XLM: an account short of it is refused by XLM's token contract with its own #10, which reads
+      // like the notes contract's "stale price", so check first and say so.
+      const have = await tokenBalance(XLM, wallet.address);
+      if (have < terms.collateral_amount + 20_000_000n)
+        throw new Error(
+          `The collateral is ${fmtMoney(Number(terms.collateral_amount) / 1e7, 2)} XLM and your account holds ${fmtMoney(Number(have) / 1e7, 2)} (it also keeps about 2 XLM for itself and its fees). Add XLM, or lower the size.`,
+        );
       const hash = await issueNote(CURRENT, terms);
       const id = await read<number>(CURRENT, 'count');
       setState({ sign: 'done', done: { id, hash, strike } });
