@@ -40,7 +40,10 @@ export default function StellarIssue() {
   }, [d]);
   const [reached, setReached] = useState(step);
   useEffect(() => setReached((r) => Math.max(r, step)), [step]);
-  useEffect(() => window.scrollTo({ top: 0 }), [step]);
+  // Braces: scrollTo returns a Promise in newer Chrome, and an effect must return nothing or a cleanup function.
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, [step]);
 
   const xlmUsd = useXlmPrice();
   const undUsd = useUnderlyingPrice(d.underlying);
