@@ -9,7 +9,8 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, ArrowLeft, CheckCircle2, ExternalLink, Radio } from 'lucide-react';
 import { createPublicClient, erc20Abi, http } from 'viem';
 import { baseSepolia } from 'viem/chains';
-import { useAccount, useSwitchChain, useWalletClient } from 'wagmi';
+import { useAccount, useConfig, useSwitchChain } from 'wagmi';
+import { getWalletClient } from 'wagmi/actions';
 import '../stellar/stellar.css';
 import { AssetStack } from '../components/AssetIcon';
 import { BarrierBar } from '../components/BarrierBar';
@@ -79,8 +80,14 @@ export default function StellarNote() {
   const st = useStellarWallet();
   const evm = useAccount();
   const sol = useSolanaWallet();
-  const { data: walletClient } = useWalletClient({ chainId: BASE.chainId });
+  const wagmiConfig = useConfig();
   const { switchChainAsync } = useSwitchChain();
+  /** The connected EVM wallet, switched to Base Sepolia first: a client for Base exists only once the wallet is on it. */
+  const baseWallet = async (why: string) => {
+    if (!evm.address) throw new Error(why);
+    await switchChainAsync({ chainId: BASE.chainId });
+    return getWalletClient(wagmiConfig, { chainId: BASE.chainId });
+  };
   const pending = usePending().filter((p) => p.contract === contract && p.note === id);
   const [bump, setBump] = useState(0);
   const [msg, setMsg] = useState<Msg | null>(null);
@@ -207,13 +214,12 @@ export default function StellarNote() {
       });
     if (source === 'base')
       return act('buy', 'Confirm in your Base wallet…', async () => {
-        if (!walletClient || !evm.address) throw new Error('Connect a wallet for Base Sepolia.');
-        await switchChainAsync({ chainId: BASE.chainId });
+        const walletClient = await baseWallet('Connect a wallet for Base Sepolia.');
         const allowance = await baseClient.readContract({
           address: BASE.usdc,
           abi: erc20Abi,
           functionName: 'allowance',
-          args: [evm.address, BASE.messenger],
+          args: [evm.address!, BASE.messenger],
         });
         if (allowance < usdc6) {
           const h = await walletClient.writeContract({
@@ -277,8 +283,7 @@ export default function StellarNote() {
       setMsg({ kind: 'info', text: "Burned on Stellar. Waiting for Circle's attestation: keep this page open…" });
       const m = await waitAttested(hash);
       if (!m) return { kind: 'info', text: 'Burned on Stellar. Circle has not attested it yet; anyone can mint it on Base later.', href: `${EXPLORER}/tx/${hash}` };
-      if (!walletClient) throw new Error('Connect a wallet for Base Sepolia to mint it.');
-      await switchChainAsync({ chainId: BASE.chainId });
+      const walletClient = await baseWallet('Connect a wallet for Base Sepolia to mint it.');
       const tx = await walletClient.writeContract({
         account: evm.address!,
         chain: baseSepolia,
